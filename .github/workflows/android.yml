@@ -18,8 +18,13 @@ jobs:
       - name: 編譯
         run: |
           mkdir -p out
-          (cd android && gradle --no-daemon testDebugUnitTest assembleDebug assembleRelease) 2>&1 | tee out/build.log | tail -60
-          test ${PIPESTATUS[0]} -eq 0
+          # 套件伺服器偶爾會限流，最多試四次
+          for i in 1 2 3 4; do
+            (cd android && gradle --no-daemon testDebugUnitTest assembleDebug assembleRelease) 2>&1 | tee out/build.log | tail -40
+            test ${PIPESTATUS[0]} -eq 0 && break
+            test $i -lt 4 && sleep 60
+          done
+          grep -q 'BUILD SUCCESSFUL' out/build.log
           cp android/app/build/outputs/apk/release/*.apk out/ridge-unsigned.apk
           B=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
           cp $B/lib/apksigner.jar out/
