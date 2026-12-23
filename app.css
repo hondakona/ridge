@@ -31,6 +31,14 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #btnLocate.on svg{fill:currentColor}
 #btnLocate.turn{background:var(--me);color:#fff}
 #sheet{-webkit-user-select:none;user-select:none;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -1px 6px #17241f44;padding:12px 16px calc(env(safe-area-inset-bottom) + 10px)}
+#sheet .bar{display:flex;align-items:center;gap:10px}
+.bar #status{flex:1;min-width:0}
+#btnSheet{position:relative;flex:none;display:flex;align-items:center;gap:2px;padding:0;font-size:13px;font-weight:600;line-height:1.25;color:var(--mute)}
+#btnSheet::after{content:"";position:absolute;inset:-14px -14px -12px -14px}
+#btnSheet svg{width:18px;height:18px}
+#btnSheet[aria-expanded=false] svg{transform:rotate(180deg)}
+#sheet.closed{padding-top:9px;padding-bottom:calc(env(safe-area-inset-bottom) + 9px)}
+#sheet.closed #nav,#sheet.closed #coord{display:none}
 #status{margin:0;font-weight:600;font-size:14px}
 #status.bad{background:var(--bad);color:#fff;border-radius:10px;padding:9px 12px}
 .ud p{display:flex;align-items:baseline;gap:5px;margin:0;white-space:nowrap}

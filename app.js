@@ -12,7 +12,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true,
 };
 
 /* ---------- 小工具 ---------- */
@@ -631,7 +631,11 @@ function between(r, a, b) {
 /* ---------- 下方面板 ---------- */
 function render() {
   const t = current(), r = S.route, st = $('status');
-  $('sheet').className = !r ? '' : !S.profile ? 'mini' : S.profileH < 60 ? 'mid' : '';
+  $('btnSheet').hidden = !r && !S.fix;
+  const closed = !S.open && !$('btnSheet').hidden;
+  $('btnSheet').setAttribute('aria-expanded', !closed); $('btnSheet').setAttribute('aria-label', closed ? '展開面板' : '收起面板');
+  $('btnSheet').firstElementChild.textContent = closed ? '展開' : '收起';
+  $('sheet').className = closed ? 'closed' : !r ? '' : !S.profile ? 'mini' : S.profileH < 60 ? 'mid' : '';
   $('trackHint').hidden = !t;
   $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '選擇或匯入軌跡';
   $('nav').hidden = !r;
@@ -647,11 +651,16 @@ function render() {
   else if (r && S.at) msg = `在軌跡上，已走 ${km(S.at.at).join(' ')}`;
   else msg = `已定位，精度 ±${Math.round(S.fix.acc)} m`;
   if (S.pick && !stale) { msg = S.pick.length ? '再點第二點（B）' : '在軌跡或剖面圖上點第一點（A）'; bad = false; }
+  // 面板收起時，點地圖軌跡的結果改顯示在這一行；警示優先
+  if (closed && r && S.inspect != null && !bad && !S.pick) {
+    const p = atDistance(r, S.inspect);
+    msg = `此處${p.ele == null ? '' : ` ${Math.round(p.ele)} m`}，${S.range ? '距 B 點' : '距起點'} ${km(S.range ? S.range[1] - S.inspect : S.inspect).join(' ')}`;
+  }
   if (st.textContent !== msg) st.textContent = msg;
   st.className = bad ? stale ? 'bad stale' : 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
   if (S.fix) { $('coord').hidden = false; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
-  if (!r) return;
+  if (!r || closed) return;
   const look = S.inspect != null ? atDistance(r, S.inspect) : null, end = r.up.at(-1);
   const noE = r.max == null;
   const climb = (name, up, down) => {
@@ -694,6 +703,7 @@ $('coord').onclick = async () => {
   try { await navigator.clipboard.writeText(s); toast('已複製座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 
+$('btnSheet').onclick = () => { S.open = !S.open; kv.set('open', S.open); render(); };
 $('btnProfile').onclick = () => { S.profile = !S.profile; kv.set('profile', S.profile); render(); };
 
 // 拉動把手調整剖面高度；往上拉變高，往下拉變矮
@@ -743,7 +753,7 @@ function drawProfile(r) {
   if (P.b > 10) for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d0 + d * 1000); if (X >= w - 32) continue;
     g.fillText(+d.toFixed(2), X, h - P.b + 14);
     // 刻度下方是從起點（或 A 點）算起的時間
-    if (P.b > 20) { const v = between(r, d0, d0 + d * 1000); g.fillText(clock(v.time ?? v.est), X, h - 3); }
+    if (P.b > 20 && X < w - 50) { const v = between(r, d0, d0 + d * 1000); g.fillText(clock(v.time ?? v.est), X, h - 3); }
   }
   g.textAlign = 'right'; if (P.b > 10) g.fillText('km', w - 2, h - P.b + 14);
   if (P.b > 20) g.fillText('時間', w - 2, h - 3);
@@ -820,6 +830,7 @@ async function registerSW() {
     S.profile = await kv.get('profile') ?? true;
     S.profileH = await kv.get('profileH') ?? 38;
     S.pace = await kv.get('pace') ?? 1;
+    S.open = await kv.get('open') ?? true;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
     if (current()?.segs.length) S.route = buildRoute(current());
