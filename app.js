@@ -625,11 +625,15 @@ async function registerSW() {
     sweep(Object.values(S.files).map(f => f.name));
     await loadArchives();
   } catch (e) { console.error(e); toast('無法讀取手機儲存空間。請不要使用無痕模式'); }
-  await initMap();
+  registerSW();   // 不等地圖，確保離線功能一定會啟動
+  try { await initMap(); } catch (e) {
+    console.error(e); S.map = null; S.booted = true; render();
+    toast('地圖無法顯示，這個瀏覽器可能不支援或關閉了 WebGL');
+    return renderChecks();
+  }
   S.booted = true;
   render();
   if (await kv.get('gps').catch(() => 0)) startGPS();
   await renderChecks();
-  registerSW();
 })();
 window.ridge = S;
