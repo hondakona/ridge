@@ -119,7 +119,7 @@ async function buildStyle() {
     { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#17241f', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
     { id: 'x-ab', type: 'circle', source: 'range', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 12, 'circle-color': '#0b62d6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
     { id: 'x-abn', type: 'symbol', source: 'range', filter: ['==', '$type', 'Point'], layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } },
-    { id: 'x-cur', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#17241f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
+    { id: 'x-cur', type: 'circle', source: 'cursor', paint: { 'circle-radius': 7, 'circle-color': '#39ff14', 'circle-stroke-color': '#17241f', 'circle-stroke-width': 2.5 } },
   );
   s.sources = src;
   return s;
@@ -781,7 +781,7 @@ function drawProfile(r) {
     g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = lit ? '#17241f' : '#fff'; g.lineWidth = 2; g.stroke();
   };
   if (atIn != null) mark(atIn, '#39ff14', S.inspect == null ? '目前位置' : '');
-  if (S.inspect != null) mark(S.inspect, '#17241f', '此處');
+  if (S.inspect != null) mark(S.inspect, '#39ff14', '此處');
   if (S.pick?.length) mark(S.pick[0], '#0b62d6', 'A');
 }
 {
