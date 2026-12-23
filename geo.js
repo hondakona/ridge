@@ -1,0 +1,149 @@
+// 純計算：距離、爬升、軌跡比對。不碰畫面，方便單獨測試。
+const R = 6371008.8, rad = Math.PI / 180;
+
+export function dist(a, b) {
+  const p1 = a[1] * rad, p2 = b[1] * rad;
+  const h = Math.sin((p2 - p1) / 2) ** 2 +
+    Math.cos(p1) * Math.cos(p2) * Math.sin((b[0] - a[0]) * rad / 2) ** 2;
+  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
+}
+
+export function parseGPX(text, fallbackName) {
+  const doc = new DOMParser().parseFromString(text, 'application/xml');
+  if (doc.getElementsByTagName('parsererror').length) throw new Error('GPX 檔案內容損壞，無法讀取');
+  const all = (el, tag) => [...el.getElementsByTagNameNS('*', tag)];
+  const child = (el, tag) => [...el.children].find(c => c.localName === tag)?.textContent.trim() || '';
+  const point = el => {
+    const lon = parseFloat(el.getAttribute('lon')), lat = parseFloat(el.getAttribute('lat'));
+    if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return null;
+    const ele = parseFloat(child(el, 'ele'));
+    return [lon, lat, Number.isFinite(ele) ? ele : null];
+  };
+  const wpts = all(doc, 'wpt').map(el => {
+    const p = point(el);
+    return p && { lon: p[0], lat: p[1], ele: p[2], name: child(el, 'name') || child(el, 'desc') || '航點' };
+  }).filter(Boolean);
+  const lines = (el, seg, pt) => (seg ? all(el, seg) : [el])
+    .map(s => all(s, pt).map(point).filter(Boolean)).filter(s => s.length > 1);
+  const trks = all(doc, 'trk'), src = trks.length ? trks : all(doc, 'rte');
+  const base = child(doc.documentElement.getElementsByTagNameNS('*', 'metadata')[0] || doc.documentElement, 'name') || fallbackName;
+  const out = src.map(el => ({
+    name: child(el, 'name') || base,
+    segs: trks.length ? lines(el, 'trkseg', 'trkpt') : lines(el, null, 'rtept'),
+    wpts: [],
+  })).filter(t => t.segs.length);
+  if (!out.length && !wpts.length) throw new Error('這個 GPX 裡沒有軌跡或航點');
+  if (!out.length) out.push({ name: base, segs: [], wpts: [] });
+  out[0].wpts = wpts;
+  return out;
+}
+
+// 展開成一條連續路線。斷開的區段之間不計距離。
+export function buildRoute(track) {
+  const pts = [], cum = [], brk = [];
+  let d = 0;
+  for (const seg of track.segs) {
+    seg.forEach((p, i) => {
+      if (i) d += dist(seg[i - 1], p);
+      pts.push(p); cum.push(d); brk.push(i === 0);
+    });
+  }
+  const ele = smooth(pts, cum);
+  const up = [], down = [];
+  let ref = null, u = 0, v = 0;
+  // 累積超過 5 公尺才算爬升或下降，避免 GPS 高度雜訊被重複加總
+  ele.forEach(e => {
+    if (e != null) {
+      if (ref == null) ref = e;
+      const x = e - ref;
+      if (Math.abs(x) >= 5) { if (x > 0) u += x; else v -= x; ref = e; }
+    }
+    up.push(u); down.push(v);
+  });
+  const known = ele.filter(e => e != null);
+  return {
+    pts, cum, brk, ele, up, down, length: d,
+    min: known.length ? known.reduce((a, b) => Math.min(a, b)) : null,
+    max: known.length ? known.reduce((a, b) => Math.max(a, b)) : null,
+  };
+}
+
+// 先補上缺少的高度，再以前後 25 公尺平均
+function smooth(pts, cum) {
+  const e = pts.map(p => p[2] ?? null), idx = [];
+  e.forEach((v, i) => v != null && idx.push(i));
+  if (idx.length < 2) return e.map(() => null);
+  let k = 0;
+  const full = e.map((v, i) => {
+    if (v != null) return v;
+    while (k < idx.length - 2 && idx[k + 1] < i) k++;
+    const a = idx[k], b = idx[k + 1];
+    if (i < a) return e[a];
+    if (i > b) return e[b];
+    const span = cum[b] - cum[a];
+    return span ? e[a] + (e[b] - e[a]) * (cum[i] - cum[a]) / span : e[a];
+  });
+  let lo = 0, hi = 0, sum = 0;
+  return full.map((_, i) => {
+    while (hi < full.length && cum[hi] <= cum[i] + 25) sum += full[hi++];
+    while (cum[lo] < cum[i] - 25) sum -= full[lo++];
+    return sum / (hi - lo);
+  });
+}
+
+// 找出目前位置在路線上的哪裡。去回同路或路線交叉時，
+// 距離差不多的候選中，選最接近上次進度的一個，並優先往前走的方向。
+export function locate(route, pos, last = null) {
+  const { pts, cum, brk } = route;
+  const kx = R * rad * Math.cos(pos[1] * rad), ky = R * rad;
+  const cand = [];
+  let best = Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    if (brk[i]) continue;
+    const ax = (pts[i - 1][0] - pos[0]) * kx, ay = (pts[i - 1][1] - pos[1]) * ky;
+    const dx = (pts[i][0] - pos[0]) * kx - ax, dy = (pts[i][1] - pos[1]) * ky - ay;
+    const L = dx * dx + dy * dy;
+    const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
+    const off = Math.hypot(ax + t * dx, ay + t * dy);
+    if (off < best) best = off;
+    if (off < best + 25) cand.push({ off, i, t, at: cum[i - 1] + t * (cum[i] - cum[i - 1]) });
+  }
+  if (!cand.length) return null;
+  // 把相連的候選併成一組，每組代表路線經過這裡的一次，取最貼近的點
+  const passes = [];
+  let end = -Infinity;
+  for (const c of cand) {
+    if (c.off > best + 25) continue;
+    if (c.at - end > 100) passes.push(c);
+    else if (c.off < passes.at(-1).off) passes[passes.length - 1] = c;
+    end = c.at;
+  }
+  if (last == null) return passes[0];
+  const cost = c => c.off + (c.at >= last - 30 ? c.at - last : (last - c.at) * 8) * 0.05;
+  return passes.reduce((a, b) => cost(b) < cost(a) ? b : a);
+}
+
+// 某個距離處的座標、高度與累計爬升
+export function atDistance(route, d) {
+  const { pts, cum, ele, up, down } = route;
+  let lo = 0, hi = cum.length - 1;
+  while (hi - lo > 1) { const m = (lo + hi) >> 1; if (cum[m] <= d) lo = m; else hi = m; }
+  const span = cum[hi] - cum[lo], t = span ? Math.max(0, Math.min(1, (d - cum[lo]) / span)) : 0;
+  const mix = a => a[lo] == null ? null : a[lo] + (a[hi] - a[lo]) * t;
+  return {
+    lon: pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t,
+    lat: pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t,
+    ele: mix(ele), up: mix(up), down: mix(down),
+  };
+}
+
+export const reverseTrack = t => ({ ...t, segs: t.segs.map(s => [...s].reverse()).reverse() });
+
+export function circle(lon, lat, m) {
+  const ring = [];
+  for (let i = 0; i <= 48; i++) {
+    const a = i / 48 * 2 * Math.PI;
+    ring.push([lon + m * Math.cos(a) / (R * rad * Math.cos(lat * rad)), lat + m * Math.sin(a) / (R * rad)]);
+  }
+  return { type: 'Polygon', coordinates: [ring] };
+}

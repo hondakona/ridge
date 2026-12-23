@@ -1,0 +1,635 @@
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle } from './geo.js';
+import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
+
+const $ = id => document.getElementById(id);
+const FC = features => ({ type: 'FeatureCollection', features });
+const RUDY = 'https://rudymap.tw/v1/';
+const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const OFF_ROUTE = 50;      // 公尺，偏離超過這個距離就警示
+const STALE = 30;          // 秒，超過這麼久沒有新定位就提醒
+const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
+
+// 只用來移動地圖，取概略中心
+const PLACES = [['玉山群峰', 120.957, 23.47], ['雪山主東', 121.245, 24.39], ['聖稜線', 121.24, 24.43], ['武陵四秀', 121.33, 24.42],
+  ['南湖中央尖', 121.43, 24.34], ['奇萊主北', 121.32, 24.11], ['合歡群峰', 121.28, 24.15], ['能高安東軍', 121.27, 23.95],
+  ['干卓萬', 121.12, 23.89], ['南二段', 121.06, 23.38], ['南三段', 121.25, 23.65], ['馬博拉斯橫斷', 121.13, 23.52], ['嘉明湖', 121.03, 23.29], ['南一段', 120.88, 23.17], ['北大武山', 120.76, 22.63]];
+
+const S = {
+  map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false,
+};
+
+/* ---------- 小工具 ---------- */
+let toastT;
+function toast(msg, action, fn) {
+  const t = $('toast');
+  t.textContent = msg;
+  if (action) { const b = document.createElement('button'); b.textContent = action; b.onclick = fn; t.append(b); }
+  // 開著的 dialog 會蓋住一般元素，所以把訊息放進最上層的 dialog
+  (document.querySelector('dialog[open]') || document.body).append(t);
+  t.hidden = false; clearTimeout(toastT);
+  if (!action) toastT = setTimeout(() => { t.hidden = true; }, 5000);
+}
+const km = m => m < 1000 ? [Math.round(m), 'm'] : [(m / 1000).toFixed(m < 1e5 ? 1 : 0), 'km'];
+const mb = b => (b / 1e6).toFixed(0) + ' MB';
+function num(id, [v, unit]) {
+  const el = $(id); el.textContent = v;
+  if (unit) { const s = document.createElement('small'); s.textContent = unit; el.append(s); }
+}
+const show = id => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $(id).showModal(); };
+document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
+document.querySelectorAll('dialog').forEach(d => {
+  d.onclick = e => { if (e.target === d) d.close(); };
+  d.onclose = () => { if (d.contains($('toast'))) document.body.append($('toast')); };
+});
+
+/* ---------- 地圖 ---------- */
+const protocol = new pmtiles.Protocol({ metadata: true });
+maplibregl.addProtocol('pmtiles', protocol.tile);
+// 使用者自行匯入的樣式包存在手機裡，用自訂協定提供圖示
+maplibregl.addProtocol('ridgepack', async ({ url, type }) => {
+  const data = S.pack?.files[url.replace('ridgepack://pack/', '')];
+  if (!data) throw new Error('缺少圖示檔');
+  return { data: type === 'json' ? JSON.parse(new TextDecoder().decode(data)) : data.slice(0) };
+});
+
+async function readArchive(name) {
+  const p = new pmtiles.PMTiles(new LocalSource(name));
+  const [h, m] = [await p.getHeader(), await p.getMetadata()];
+  return { p, h, m };
+}
+
+async function loadArchives() {
+  for (const kind of ['map', 'dem']) {
+    delete S.pm[kind]; delete S.meta[kind];
+    const f = S.files[kind];
+    if (!f) continue;
+    try {
+      const { p, m } = await readArchive(f.name);
+      protocol.add(p); S.pm[kind] = p; S.meta[kind] = m;
+    } catch (e) {
+      console.error(e);
+      toast(kind === 'map' ? '地圖檔已遺失或損壞，請重新匯入' : '高程檔已遺失或損壞，請重新匯入');
+    }
+  }
+}
+
+async function baseStyle() {
+  const n = S.theme;
+  if (S.pack?.styles[n]) return structuredClone(S.pack.styles[n]);
+  S.styles[n] ??= await (await fetch(`style/${n}.json`)).json();
+  return structuredClone(S.styles[n]);
+}
+const isOn = o => S.layers[o.id] ?? o.enabled;
+
+async function buildStyle() {
+  const s = await baseStyle(), md = s.metadata, src = {};
+  if (S.pm.map) src.topo = { ...s.sources.topo, url: 'pmtiles://' + S.files.map.name };
+  if (S.pm.dem) src.dem = { ...s.sources.dem, url: 'pmtiles://' + S.files.dem.name };
+  const cats = new Set(md['taiwan-topo:style-cats']);
+  for (const o of md['taiwan-topo:overlays']) if (isOn(o)) o.cats.forEach(c => cats.add(c));
+  const vl = S.meta.map?.vector_layers, has = vl && new Set(vl.map(l => l.id));
+  // 關閉的圖層直接拿掉，手機要處理的圖層會少很多
+  s.layers = s.layers.filter(l => {
+    if (l.type === 'background') return true;
+    if (!src[l.source]) return false;
+    if (l.source === 'topo' && has && !has.has(l['source-layer'])) return false;
+    const need = l.metadata?.['taiwan-topo:cats'];
+    if (need && l.layout) delete l.layout.visibility;
+    return !need || need.every(c => cats.has(c));
+  });
+  if (!S.pm.map) s.layers.forEach(l => { if (l.type === 'background') l.paint = { 'background-color': '#f3f1e7' }; });
+  delete s.glyphs;   // 文字全部用手機內建字型繪製，不需要連網抓字型
+  const dir = n => n === 'paper' ? 'sprite-paper/sprite' : 'sprite/sprite';
+  s.sprite = S.pack?.styles[S.theme] ? 'ridgepack://pack/' + dir(S.theme) : new URL('style/' + dir(S.theme), location.href).href;
+  Object.assign(src, {
+    others: { type: 'geojson', data: othersData() }, active: { type: 'geojson', data: activeData() },
+    wpts: { type: 'geojson', data: wptData() }, acc: { type: 'geojson', data: accData() }, cursor: { type: 'geojson', data: cursorData() },
+  });
+  const round = { 'line-join': 'round', 'line-cap': 'round' };
+  const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 9, a, 16, b];
+  // 軌跡畫在所有線條之上、山名與圖示之下
+  const top = s.layers.findLastIndex(l => l.type !== 'symbol') + 1;
+  s.layers.splice(top, 0,
+    { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#6b3fa0', 'line-width': w(2, 4), 'line-opacity': .75 } },
+    { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#fff', 'line-width': w(5, 10), 'line-opacity': .85 } },
+    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#8d6b7d', '#d4147c'], 'line-width': w(3, 5.5) } });
+  s.layers.push(
+    { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#0b62d6', 'fill-opacity': .13 } },
+    { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#d4147c', 'circle-stroke-width': 3 } },
+    { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#8c0b50', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
+    { id: 'x-cur', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#17241f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
+  );
+  s.sources = src;
+  return s;
+}
+
+const line = (segs, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'MultiLineString', coordinates: segs.map(s => s.map(p => [p[0], p[1]])) } });
+const othersData = () => FC(S.tracks.filter(t => t.shown && t.id !== S.active && t.segs.length).map(t => line(t.segs)));
+const current = () => S.tracks.find(t => t.id === S.active);
+function activeData() {
+  const r = S.route;
+  if (!r) return FC([]);
+  const parts = { done: [], todo: [] };
+  const cut = S.at ? S.at.i : 0;
+  let seg = null, kind = null;
+  r.pts.forEach((p, i) => {
+    const k = i < cut ? 'done' : 'todo';
+    if (r.brk[i] || !seg) { seg = [p]; kind = k; parts[k].push(seg); return; }
+    if (k !== kind) {
+      const a = atDistance(r, S.at.at), m = [a.lon, a.lat];
+      seg.push(m); seg = [m]; kind = k; parts[k].push(seg);
+    }
+    seg.push(p);
+  });
+  return FC(['done', 'todo'].map(k => line(parts[k].filter(s => s.length > 1), { part: k })).filter(f => f.geometry.coordinates.length));
+}
+const wptData = () => FC(S.tracks.filter(t => t.shown || t.id === S.active).flatMap(t => t.wpts.map(w => ({ type: 'Feature', properties: { name: w.name }, geometry: { type: 'Point', coordinates: [w.lon, w.lat] } }))));
+const accData = () => FC(S.fix && S.fix.acc > 12 ? [{ type: 'Feature', properties: {}, geometry: circle(S.fix.lon, S.fix.lat, S.fix.acc) }] : []);
+const cursorData = () => {
+  if (S.inspect == null || !S.route) return FC([]);
+  const a = atDistance(S.route, S.inspect);
+  return FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }]);
+};
+const setData = (id, d) => S.map?.getSource(id)?.setData(d);
+function redrawTracks() { setData('others', othersData()); setData('active', activeData()); setData('wpts', wptData()); setData('cursor', cursorData()); }
+
+let me;
+async function initMap() {
+  const v = await kv.get('view') || { center: [120.97, 23.7], zoom: 7 };
+  S.map = new maplibregl.Map({
+    container: 'map', style: await buildStyle(), center: v.center, zoom: v.zoom, maxZoom: 18, minZoom: 6,
+    maxPitch: 0, attributionControl: false, localIdeographFontFamily: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif', fadeDuration: 0,
+  });
+  S.map.touchZoomRotate.enableRotation();
+  S.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110 }), 'bottom-left');
+  S.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://rudymap.tw">魯地圖</a>' }), 'bottom-left');
+  S.map.on('dragstart', () => setFollow(0));
+  S.map.on('moveend', () => { const c = S.map.getCenter(); kv.set('view', { center: [c.lng, c.lat], zoom: S.map.getZoom() }).catch(() => {}); });
+  S.map.on('error', e => console.error(e.error || e));
+  const el = document.createElement('div');
+  el.className = 'me';
+  el.innerHTML = '<svg viewBox="0 0 44 44"><path id="cone" d="M22 1 31 16H13z" fill="#0b62d6" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="22" cy="22" r="10" fill="#0b62d6" stroke="#fff" stroke-width="3.5"/></svg>';
+  me = new maplibregl.Marker({ element: el, rotationAlignment: 'map' });
+  const pad = S.pad = () => {
+    // 地圖移動中改邊距會打斷動畫，等停下來再改
+    if (S.map.isMoving()) return void S.map.once('moveend', pad);
+    const h = $('sheet').offsetHeight;
+    S.map.setPadding({ top: 60, bottom: h, left: 0, right: 0 });
+    document.querySelectorAll('.maplibregl-ctrl-bottom-left').forEach(x => { x.style.bottom = h + 'px'; });
+  };
+  new ResizeObserver(pad).observe($('sheet')); pad();
+}
+const restyle = async () => S.map.setStyle(await buildStyle());
+
+/* ---------- 軌跡 ---------- */
+async function activate(id, fit) {
+  S.active = id; S.at = null; S.inspect = null;
+  const t = current();
+  S.route = t?.segs.length ? buildRoute(t) : null;
+  if (t && !t.shown) { t.shown = true; await tracks.put(t); }
+  await kv.set('active', id);
+  match(); redrawTracks(); render();
+  if (fit && t) fitTrack(t);
+}
+function fitTrack(t) {
+  const b = new maplibregl.LngLatBounds();
+  t.segs.flat().forEach(p => b.extend([p[0], p[1]]));
+  t.wpts.forEach(w => b.extend([w.lon, w.lat]));
+  if (!b.isEmpty()) { setFollow(0); S.map.stop(); S.pad(); S.map.fitBounds(b, { padding: 36, maxZoom: 15, duration: 600 }); }
+}
+
+// 從高程檔查海拔；軌跡沒有高度時用來補上
+const demCache = new Map();
+async function demTile(z, x, y) {
+  const k = `${z}/${x}/${y}`;
+  if (!demCache.has(k)) {
+    demCache.set(k, (async () => {
+      const t = await S.pm.dem.getZxy(z, x, y);
+      if (!t) return null;
+      const im = await createImageBitmap(new Blob([t.data]), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+      const g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(im, 0, 0);
+      return g.getImageData(0, 0, c.width, c.height);
+    })());
+    if (demCache.size > 24) demCache.delete(demCache.keys().next().value);
+  }
+  return demCache.get(k);
+}
+async function demEle(lon, lat) {
+  const z = (await S.pm.dem.getHeader()).maxZoom, n = 2 ** z, r = lat * Math.PI / 180;
+  const X = (lon + 180) / 360 * n, Y = (1 - Math.asinh(Math.tan(r)) / Math.PI) / 2 * n;
+  const im = await demTile(z, Math.floor(X), Math.floor(Y));
+  if (!im) return null;
+  // 雙線性內插，避免剖面出現階梯
+  const fx = Math.min(im.width - 1.001, Math.max(0, (X % 1) * im.width - .5)), fy = Math.min(im.height - 1.001, Math.max(0, (Y % 1) * im.height - .5));
+  const x = Math.floor(fx), y = Math.floor(fy), a = fx - x, b = fy - y;
+  const h = (i, j) => { const o = (j * im.width + i) * 4, d = im.data; return d[o] * 256 + d[o + 1] + d[o + 2] / 256 - 32768; };
+  return (h(x, y) * (1 - a) + h(x + 1, y) * a) * (1 - b) + (h(x, y + 1) * (1 - a) + h(x + 1, y + 1) * a) * b;
+}
+async function fillEle(t) {
+  if (!S.pm.dem || !t.segs.length || t.segs.flat().some(p => p[2] != null)) return false;
+  for (const s of t.segs) for (const p of s) p[2] = await demEle(p[0], p[1]);
+  if (!t.segs.flat().some(p => p[2] != null)) return false;
+  t.demEle = true;
+  return true;
+}
+
+function trackInfo(t) {
+  if (!t.segs.length) return `${t.wpts.length} 個航點`;
+  const r = buildRoute(t), [d, u] = km(r.length);
+  return `${d} ${u}` + (r.max == null ? '，沒有高度資料' : `，爬升 ${Math.round(r.up.at(-1))} m，下降 ${Math.round(r.down.at(-1))} m${t.demEle ? '（高度取自高程檔）' : ''}`);
+}
+function renderTracks() {
+  const box = $('trackList'); box.textContent = '';
+  if (!S.tracks.length) box.innerHTML = '<p class="hint">還沒有軌跡。可以匯入從健行筆記、Hikingbook 等處下載的 GPX 檔。</p>';
+  for (const t of S.tracks) {
+    const d = document.createElement('div'); d.className = 'trk' + (t.id === S.active ? ' on' : '');
+    const btn = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; if (cls) b.className = cls; return b; };
+    const main = document.createElement('button');
+    const n = document.createElement('strong'); n.textContent = t.name;
+    const i = document.createElement('small'); i.textContent = trackInfo(t);
+    main.append(n, i); main.onclick = () => { $('dlgTracks').close(); activate(t.id, true); };
+    const acts = document.createElement('div'); acts.className = 'acts';
+    acts.append(
+      btn('反轉方向', async () => { Object.assign(t, reverseTrack(t)); localStorage.removeItem('progress'); await tracks.put(t); if (t.id === S.active) await activate(t.id); renderTracks(); toast('已反轉起點與終點'); }),
+      btn(t.id === S.active ? '停止導航' : t.shown ? '隱藏' : '顯示', async () => {
+        if (t.id === S.active) await activate(null); else { t.shown = !t.shown; await tracks.put(t); redrawTracks(); }
+        renderTracks();
+      }),
+      ...(t.id === S.active && t.segs.length ? [btn('重設進度', () => {
+        localStorage.removeItem('progress'); S.at = null; match(); redrawTracks(); render(); $('dlgTracks').close(); toast('已從起點重新計算進度');
+      })] : []),
+      btn('刪除', async () => {
+        if (!confirm(`刪除「${t.name}」？`)) return;
+        await tracks.del(t.id); S.tracks = S.tracks.filter(x => x !== t);
+        if (t.id === S.active) await activate(null); else redrawTracks();
+        renderTracks();
+      }, 'danger'));
+    d.append(main, acts); box.append(d);
+  }
+}
+
+/* ---------- 匯入 ---------- */
+document.querySelectorAll('[data-import]').forEach(b => { b.onclick = () => $('file').click(); });
+$('file').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; await importFiles(fs); };
+addEventListener('dragover', e => e.preventDefault());
+addEventListener('drop', e => { e.preventDefault(); importFiles([...e.dataTransfer.files]); });
+
+async function importFiles(files) {
+  let last = null, first = true;
+  for (const f of files) {
+    try {
+      const head = new Uint8Array(await f.slice(0, 32).arrayBuffer()), sig = String.fromCharCode(...head);
+      if (sig.startsWith('PMTiles')) await importBig(f, f.name);
+      else if (sig.startsWith('mapsforge')) throw new Error('這是 .map 格式，網頁讀不了。請改下載 PMTiles 版的魯地圖');
+      else if (sig.startsWith('PK')) last = await importZip(f) ?? last;
+      else last = await importGPX(await f.text(), f.name) ?? last;
+    } catch (e) { console.error(e); if (first) { toast(`${f.name}：${e.message}`); first = false; } }
+  }
+  if (last) { $('dlgTracks').close(); $('dlgOffline').close(); await activate(last, true); }
+}
+async function importGPX(text, file) {
+  if (!/<gpx[\s>]/i.test(text.slice(0, 5000))) throw new Error('不支援這種檔案。可以匯入 GPX、PMTiles 或魯地圖樣式 zip');
+  let id;
+  for (const t of parseGPX(text, file.replace(/\.gpx$/i, ''))) {
+    const rec = { ...t, id: crypto.randomUUID(), shown: true, added: Date.now() };
+    await fillEle(rec); await tracks.put(rec); S.tracks.unshift(rec); id ??= rec.id;
+  }
+  navigator.storage?.persist?.();
+  return id;
+}
+async function importZip(f) {
+  if (f.size > 60e6) throw new Error('壓縮檔太大。地圖請直接匯入 .pmtiles 檔');
+  const z = fflate.unzipSync(new Uint8Array(await f.arrayBuffer())), names = Object.keys(z), txt = n => new TextDecoder().decode(z[n]);
+  const at = names.find(n => /(^|\/)style\.json$/.test(n));
+  if (at) {
+    const root = at.slice(0, -10), pack = { styles: {}, files: {} };
+    for (const n of ['style', 'paper']) if (z[root + n + '.json']) pack.styles[n] = JSON.parse(txt(root + n + '.json'));
+    if (!pack.styles.style.sources?.topo || !pack.styles.style.metadata?.['taiwan-topo:overlays']) throw new Error('這不是魯地圖的 PMTiles 樣式包');
+    for (const n of names) if (n.startsWith(root + 'sprite')) pack.files[n.slice(root.length)] = z[n].slice().buffer;
+    if (!pack.files['sprite/sprite.json']) throw new Error('樣式包裡缺少圖示');
+    await kv.set('pack', pack); S.pack = pack; await restyle(); renderLayers(); await renderChecks(); toast('已更新圖例樣式');
+    return;
+  }
+  const gpx = names.filter(n => /\.gpx$/i.test(n) && !n.startsWith('__MACOSX'));
+  if (!gpx.length) throw new Error('壓縮檔裡沒有可用的 GPX');
+  let id;
+  for (const n of gpx) id = await importGPX(txt(n), n.split('/').pop());
+  return id;
+}
+
+let busy = false;
+async function importBig(source, label) {
+  if (busy) throw new Error('還有檔案在處理中，請稍候');
+  busy = true;
+  const name = `big-${Date.now()}.pmtiles`, verb = typeof source === 'string' ? '下載' : '匯入';
+  if (!$('dlgOffline').open) show('dlgOffline');
+  $('job').hidden = false; $('jobButtons').hidden = true; $('jobBar').value = 0; $('jobText').textContent = `準備${verb}…`;
+  let lock; try { lock = await navigator.wakeLock?.request('screen'); } catch {}
+  try {
+    navigator.storage.persist?.();
+    const size = await saveBig(source, name, (d, t) => {
+      $('jobText').textContent = `${verb} ${label}：${mb(d)}${t ? ' / ' + mb(t) : ''}。請保持畫面開啟`;
+      if (t) $('jobBar').value = d / t; else $('jobBar').removeAttribute('value');
+    });
+    let a;
+    try { a = await readArchive(name); } catch { throw new Error('檔案不完整或不是 PMTiles，請重新下載'); }
+    // PMTiles 檔頭記錄資料的結尾位置，用來抓出下載到一半的檔案
+    if (size < a.h.tileDataOffset + (a.h.tileDataLength || 0)) throw new Error('檔案不完整，請重新下載');
+    const kind = a.h.tileType === 1 ? 'map' : 'dem';
+    if (kind === 'map') {
+      const ids = (a.m.vector_layers || []).map(l => l.id);
+      if (!ids.includes('contour') || !ids.includes('ele_point')) throw new Error('這不是魯地圖的 PMTiles 檔');
+      const need = (await baseStyle()).metadata['taiwan-topo:schema'], got = a.m['taiwan-topo:schema'];
+      if (need != null && got != null && +need !== +got) setTimeout(() => toast('地圖格式比較新，部分圖例可能不正確。請匯入新版圖例樣式'), 800);
+    }
+    const old = S.files[kind];
+    S.files = { ...S.files, [kind]: { name, size, version: a.m.version || '', added: Date.now() } };
+    await kv.set('files', S.files);
+    await loadArchives(); demCache.clear();
+    if (kind === 'dem') {
+      for (const t of S.tracks) if (await fillEle(t)) await tracks.put(t);
+      if (S.active) await activate(S.active);
+    }
+    await restyle();
+    if (old) setTimeout(() => removeBig(old.name), 2000);
+    toast(kind === 'map' ? '魯地圖已存進手機' : '高程檔已存進手機');
+  } catch (e) { await removeBig(name); throw e; } finally {
+    busy = false; lock?.release().catch(() => {});
+    $('job').hidden = true; $('jobButtons').hidden = false; await renderChecks();
+  }
+}
+$('jobCancel').onclick = cancelSave;
+const dl = (f, l) => importBig(RUDY + f, l).catch(e => toast(e.message));
+$('dlMap').onclick = () => dl('MOI_OSM_Taiwan_TOPO_Rudy.pmtiles', '魯地圖');
+$('dlDem').onclick = () => dl('taiwan_dem.pmtiles', '高程檔');
+$('wipe').onclick = async () => {
+  if (busy || !confirm('刪除手機裡的地圖與高程檔？軌跡會保留。')) return;
+  const old = Object.values(S.files); S.files = {}; await kv.set('files', {}); await loadArchives(); await restyle();
+  for (const f of old) await removeBig(f.name);
+  renderChecks();
+};
+
+async function renderChecks() {
+  const sw = !!(await navigator.serviceWorker?.getRegistration())?.active;
+  const kept = await navigator.storage?.persisted?.().catch(() => false);
+  const rows = [
+    [sw ? 'ok' : '', '程式可離線開啟', sw ? '' : '需要用 HTTPS 網址開啟一次，並等候幾秒'],
+    [S.pm.map ? 'ok' : '', '魯地圖與等高線', S.pm.map ? `${mb(S.files.map.size)}${S.files.map.version ? '，版本 ' + S.files.map.version : ''}` : '尚未匯入'],
+    [S.pm.dem ? 'ok' : 'opt', '高程檔（選用）', S.pm.dem ? mb(S.files.dem.size) : '用於地形陰影，以及補上軌跡缺少的高度'],
+    [kept ? 'ok' : 'opt', '長期保存', kept ? '系統不會自動清除' : '手機空間不足時，資料可能被系統清除。出發前請再檢查一次'],
+  ];
+  $('checks').innerHTML = '';
+  for (const [c, t, s] of rows) {
+    const li = document.createElement('li'); li.className = c;
+    const d = document.createElement('div'), m = document.createElement('small'); d.textContent = t; m.textContent = s; d.append(m); li.append(d); $('checks').append(li);
+  }
+  S.ready = sw && !!S.pm.map;
+  $('dot').className = S.ready ? 'ok' : '';
+  $('wipe').hidden = !Object.keys(S.files).length;
+  $('dlMap').textContent = S.pm.map ? '更新魯地圖（約 315 MB）' : '下載魯地圖（約 315 MB）';
+  $('dlDem').textContent = S.pm.dem ? '更新高程檔（約 53 MB）' : '下載高程檔（約 53 MB）';
+  $('iosWarn').hidden = !(ios && !installed);
+  render();
+}
+
+/* ---------- 圖層 ---------- */
+async function renderLayers() {
+  document.querySelectorAll('#theme button').forEach(b => {
+    b.className = b.dataset.v === S.theme ? 'on' : '';
+    b.onclick = async () => { S.theme = b.dataset.v; S.layers = {}; await kv.set('theme', S.theme); await kv.set('layers', {}); await restyle(); renderLayers(); };
+  });
+  const box = $('overlays'); box.textContent = '';
+  for (const o of (await baseStyle()).metadata['taiwan-topo:overlays']) {
+    const l = document.createElement('label'), i = document.createElement('input');
+    i.type = 'checkbox'; i.checked = isOn(o);
+    i.onchange = async () => { S.layers[o.id] = i.checked; await kv.set('layers', S.layers); await restyle(); };
+    l.append(o.name.zh, i); box.append(l);
+  }
+}
+
+/* ---------- 定位與導航 ---------- */
+function startGPS() {
+  if (!navigator.geolocation) return toast('這支手機不支援定位');
+  if (S.watch != null) navigator.geolocation.clearWatch(S.watch);
+  S.watch = navigator.geolocation.watchPosition(p => {
+    const c = p.coords;
+    S.fix = { lon: c.longitude, lat: c.latitude, acc: c.accuracy, ele: c.altitude, eleAcc: c.altitudeAccuracy, time: Date.now(), course: c.speed > .8 ? c.heading : null };
+    S.gpsErr = '';
+    match(); draw(); render();
+  }, e => {
+    S.gpsErr = e.code === 1 ? '定位權限被拒絕。請到「設定 → 隱私權與安全性 → 定位服務」允許 Safari 網站' : e.code === 3 ? '還在搜尋衛星，請到開闊處稍候' : '目前無法定位';
+    if (e.code === 1) { navigator.geolocation.clearWatch(S.watch); S.watch = null; setFollow(0); }
+    render();
+  }, { enableHighAccuracy: true, maximumAge: 1000, timeout: 30000 });
+}
+function match() {
+  if (!S.route || !S.fix) { S.at = null; return; }
+  // 離路線太遠時（例如還在家裡）不計算進度
+  const a = locate(S.route, [S.fix.lon, S.fix.lat], S.at?.at ?? lastProgress());
+  S.far = a?.off ?? null;
+  S.at = a && a.off < 2000 ? a : null;
+  if (S.at && S.at.off < OFF_ROUTE) try { localStorage.progress = JSON.stringify([S.active, S.at.at, Date.now()]); } catch {}
+}
+// App 被系統關掉再打開時，接續原本的進度（去回同路才不會算錯）
+function lastProgress() {
+  try { const [id, at, t] = JSON.parse(localStorage.progress); return id === S.active && Date.now() - t < 432e5 ? at : null; } catch { return null; }
+}
+function draw() {
+  if (!S.fix) return;
+  me.setLngLat([S.fix.lon, S.fix.lat]); if (!me._on) { me.addTo(S.map); me._on = true; }
+  setData('acc', accData()); setData('active', activeData()); turn();
+  if (S.follow) S.map.easeTo({ center: [S.fix.lon, S.fix.lat], zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && S.heading != null ? S.heading : S.map.getBearing(), duration: 500 });
+}
+function turn() {
+  const h = S.heading ?? S.fix?.course;
+  me.getElement().querySelector('#cone').style.display = h == null ? 'none' : '';
+  if (h != null) me.setRotation(h);
+}
+function setFollow(n) {
+  S.follow = n;
+  $('btnLocate').className = n === 2 ? 'on turn' : n ? 'on' : '';
+  if (n === 1 && S.map?.getBearing()) S.map.easeTo({ bearing: 0, duration: 300 });
+}
+let compass = false, lastTurn = 0;
+async function startCompass() {
+  if (compass) return;
+  try { if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') return; } catch { return; }
+  compass = true;
+  const on = e => {
+    let h = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null);
+    if (h == null) return;
+    S.heading = (h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360;
+    if (!S.fix || performance.now() - lastTurn < 120) return;
+    lastTurn = performance.now(); turn();
+    if (S.follow === 2 && !S.map.isEasing()) S.map.easeTo({ bearing: S.heading, duration: 110, easing: x => x });
+  };
+  addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', on);
+}
+$('btnLocate').onclick = async () => {
+  startCompass();                       // iOS 規定要在點擊當下要求羅盤權限
+  if (S.watch == null) startGPS();
+  setFollow(S.follow === 0 ? 1 : S.follow === 1 ? 2 : 1);
+  if (S.follow === 2 && S.heading == null) toast('沒有羅盤資料，地圖維持朝北');
+  kv.set('gps', true); draw(); render();
+};
+// 切回畫面時 iOS 常會停掉定位，所以重新啟動
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (S.watch != null) startGPS();
+  if (awake) lockScreen();
+  render();
+});
+
+let awake = false, lockObj = null;
+async function lockScreen() {
+  try { lockObj = await navigator.wakeLock.request('screen'); return true; } catch { return false; }
+}
+$('btnAwake').onclick = async () => {
+  if (awake) { awake = false; lockObj?.release(); lockObj = null; toast('螢幕會照常自動關閉'); }
+  else if (navigator.wakeLock && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
+  else toast('無法保持螢幕開啟。需要 iOS 18.4 以上，並關閉低耗電模式');
+  $('btnAwake').setAttribute('aria-pressed', awake);
+};
+
+/* ---------- 下方面板 ---------- */
+function render() {
+  const t = current(), r = S.route, st = $('status');
+  $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '匯入 GPX 軌跡';
+  $('nav').hidden = !r;
+  const age = S.fix ? (Date.now() - S.fix.time) / 1000 : 0;
+  const stale = S.watch != null && S.fix && age > STALE;
+  let msg = '', bad = false;
+  if (stale) { msg = `位置是 ${age < 90 ? Math.round(age) + ' 秒' : Math.round(age / 60) + ' 分鐘'}前的，正在重新定位`; bad = true; }
+  else if (S.gpsErr && !S.fix) msg = S.gpsErr;
+  else if (!S.fix) msg = S.watch != null ? '正在定位…' : !S.pm.map && S.booted ? '還沒有離線地圖，按右上角下載圖示加入' : '按右下角箭頭開始定位';
+  else if (r && S.far != null && S.far >= 2000) msg = `距離這條軌跡 ${km(S.far).join(' ')}`;
+  else if (r && S.fix.acc > OFF_ROUTE) msg = `定位精度低（±${Math.round(S.fix.acc)} m），無法判斷是否偏離`;
+  else if (r && S.at && S.at.off > OFF_ROUTE) { msg = `偏離軌跡 ${km(S.at.off).join(' ')}`; bad = true; }
+  else if (r && S.at) msg = `在軌跡上，已走 ${km(S.at.at).join(' ')}`;
+  else msg = `已定位，精度 ±${Math.round(S.fix.acc)} m`;
+  if (st.textContent !== msg) st.textContent = msg;
+  st.className = bad ? 'bad' : '';
+  me?.getElement().classList.toggle('old', !!stale);
+  if (S.fix) { $('coord').hidden = false; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
+  if (!r) return;
+  const look = S.inspect != null ? atDistance(r, S.inspect) : null, end = r.up.at(-1);
+  if (look) {
+    num('nLeft', km(S.inspect)); $('lLeft').textContent = '距起點';
+    num('nUp', r.max == null ? ['–'] : [Math.round(look.up), 'm']); $('lUp').textContent = '累計爬升';
+    num('nEle', look.ele == null ? ['–'] : [Math.round(look.ele), 'm']); $('lEle').textContent = '該點海拔';
+  } else {
+    const a = S.at ? atDistance(r, S.at.at) : null;
+    num('nLeft', km(r.length - (S.at?.at ?? 0))); $('lLeft').textContent = a ? '剩餘距離' : '總距離';
+    num('nUp', r.max == null ? ['–'] : [Math.round(end - (a?.up ?? 0)), 'm']); $('lUp').textContent = a ? '剩餘爬升' : '總爬升';
+    const gps = S.fix?.ele;
+    const e = gps ?? a?.ele ?? r.max;
+    num('nEle', e != null ? [Math.round(e), 'm'] : ['–']);
+    $('lEle').textContent = gps != null ? 'GPS 海拔' : a?.ele != null ? '軌跡海拔' : '最高海拔';
+  }
+  $('profile').hidden = r.max == null; $('noEle').hidden = r.max != null;
+  if (r.max != null) drawProfile(r);
+}
+$('coord').onclick = async () => {
+  const s = `${S.fix.lat.toFixed(6)}, ${S.fix.lon.toFixed(6)}`;
+  try { await navigator.clipboard.writeText(s); toast('已複製座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
+};
+
+const P = { l: 44, r: 10, t: 10, b: 20 };
+const nice = (span, n) => { const s = span / n, p = 10 ** Math.floor(Math.log10(s)); return [1, 2, 5, 10].map(k => k * p).find(v => v >= s); };
+function drawProfile(r) {
+  const c = $('profile'), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
+  if (!w) return;
+  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+  const span = Math.max(100, r.max - r.min), lo = r.min - span * .08, hi = r.min + span * 1.06, len = r.length || 1;
+  const x = d => P.l + d / len * (w - P.l - P.r), y = e => h - P.b - (e - lo) / (hi - lo) * (h - P.t - P.b);
+  g.font = '12px -apple-system,"PingFang TC",sans-serif'; g.fillStyle = '#586860'; g.strokeStyle = '#d3d3c4'; g.lineWidth = 1; g.textBaseline = 'middle'; g.textAlign = 'right';
+  const ey = nice(hi - lo, 3);
+  for (let e = Math.ceil(lo / ey) * ey; e <= hi; e += ey) { g.beginPath(); g.moveTo(P.l, y(e)); g.lineTo(w - P.r, y(e)); g.stroke(); g.fillText(e, P.l - 6, y(e)); }
+  g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+  const dx = nice(len / 1000, 5);
+  for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d * 1000); if (X < w - 32) g.fillText(+d.toFixed(2), X, h - 5); }
+  g.textAlign = 'right'; g.fillText('km', w - 2, h - 5);
+  // 每個像素取一個點，長軌跡也不會慢
+  const line = [];
+  for (let X = P.l; X <= w - P.r; X++) line.push([X, y(atDistance(r, (X - P.l) / (w - P.l - P.r) * len).ele)]);
+  const area = (a, b, col) => {
+    const s = line.filter(p => p[0] >= a && p[0] <= b); if (s.length < 2) return;
+    g.beginPath(); g.moveTo(s[0][0], h - P.b); s.forEach(p => g.lineTo(...p)); g.lineTo(s.at(-1)[0], h - P.b); g.fillStyle = col; g.fill();
+  };
+  const at = S.at ? x(S.at.at) : P.l;
+  area(P.l, at + 1, '#cfc6cb'); area(at, w, '#f3c3dc');
+  g.beginPath(); line.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = '#d4147c'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  const mark = (d, col) => {
+    const X = x(d), Y = y(atDistance(r, d).ele);
+    g.beginPath(); g.moveTo(X, P.t - 6); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.arc(X, Y, 6, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
+  };
+  if (S.at) mark(S.at.at, '#0b62d6');
+  if (S.inspect != null) mark(S.inspect, '#17241f');
+}
+{
+  const c = $('profile');
+  let off;
+  const move = e => {
+    const b = c.getBoundingClientRect(), k = (e.clientX - b.left - P.l) / (b.width - P.l - P.r);
+    S.inspect = Math.max(0, Math.min(1, k)) * S.route.length; setData('cursor', cursorData()); render();
+  };
+  c.onpointerdown = e => { clearTimeout(off); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
+  c.onpointermove = e => { if (e.buttons) move(e); };
+  // 放開後停留幾秒再回到目前位置的數字
+  c.onpointerup = c.onpointercancel = () => { off = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
+}
+addEventListener('resize', render);
+setInterval(render, 5000);
+
+/* ---------- 啟動 ---------- */
+$('btnTracks').onclick = () => { renderTracks(); show('dlgTracks'); };
+$('btnLayers').onclick = () => { renderLayers(); show('dlgLayers'); };
+$('btnOffline').onclick = () => { renderChecks(); show('dlgOffline'); };
+for (const [n, lon, lat] of PLACES) {
+  const b = document.createElement('button'); b.textContent = n;
+  b.onclick = () => { $('dlgTracks').close(); setFollow(0); S.map.jumpTo({ center: [lon, lat], zoom: 12 }); };
+  $('places').append(b);
+}
+
+async function registerSW() {
+  if (!('serviceWorker' in navigator)) return;
+  try {
+    const reg = await navigator.serviceWorker.register('sw.js');
+    const offer = w => toast('有新版程式', '更新', () => { w.postMessage('update'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); });
+    if (reg.waiting && navigator.serviceWorker.controller) offer(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w.addEventListener('statechange', () => {
+        if (w.state === 'installed' && navigator.serviceWorker.controller) offer(w);
+        if (w.state === 'activated') renderChecks();
+      });
+    });
+    await navigator.serviceWorker.ready; renderChecks();
+  } catch (e) { console.warn('service worker', e); }
+}
+
+(async () => {
+  try {
+    S.files = await kv.get('files') || {};
+    S.pack = await kv.get('pack') || null;
+    S.theme = await kv.get('theme') || 'style';
+    S.layers = await kv.get('layers') || {};
+    S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
+    S.active = await kv.get('active') || null;
+    if (current()?.segs.length) S.route = buildRoute(current());
+    sweep(Object.values(S.files).map(f => f.name));
+    await loadArchives();
+  } catch (e) { console.error(e); toast('無法讀取手機儲存空間。請不要使用無痕模式'); }
+  await initMap();
+  S.booted = true;
+  render();
+  if (await kv.get('gps').catch(() => 0)) startGPS();
+  await renderChecks();
+  registerSW();
+})();
+window.ridge = S;

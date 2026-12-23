@@ -1,0 +1,1633 @@
+{
+ "p_access-destination-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 419,
+  "y": 918
+ },
+ "p_access-no-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 431,
+  "y": 918
+ },
+ "p_access-private-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 443,
+  "y": 918
+ },
+ "p_attraction-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 288,
+  "y": 576
+ },
+ "p_attraction-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 192,
+  "y": 192
+ },
+ "p_cemetery-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 219,
+  "y": 720
+ },
+ "p_cemetery-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 336,
+  "y": 576
+ },
+ "p_cemetery-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 288,
+  "y": 192
+ },
+ "p_fell-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 243,
+  "y": 720
+ },
+ "p_fell-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 384,
+  "y": 576
+ },
+ "p_fell-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 384,
+  "y": 192
+ },
+ "p_giant_tree-30": {
+  "height": 30,
+  "pixelRatio": 1,
+  "width": 30,
+  "x": 468,
+  "y": 672
+ },
+ "p_giant_tree-36": {
+  "height": 36,
+  "pixelRatio": 1,
+  "width": 36,
+  "x": 432,
+  "y": 672
+ },
+ "p_glacier-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 267,
+  "y": 720
+ },
+ "p_glacier-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 432,
+  "y": 576
+ },
+ "p_glacier-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 0,
+  "y": 384
+ },
+ "p_heath-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 291,
+  "y": 720
+ },
+ "p_heath-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 0,
+  "y": 672
+ },
+ "p_heath-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 96,
+  "y": 384
+ },
+ "p_marsh-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 315,
+  "y": 720
+ },
+ "p_marsh-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 48,
+  "y": 672
+ },
+ "p_marsh-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 192,
+  "y": 384
+ },
+ "p_military-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 339,
+  "y": 720
+ },
+ "p_military-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 96,
+  "y": 672
+ },
+ "p_military-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 288,
+  "y": 384
+ },
+ "p_orchard-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 363,
+  "y": 720
+ },
+ "p_orchard-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 144,
+  "y": 672
+ },
+ "p_orchard-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 384,
+  "y": 384
+ },
+ "p_pedestrian-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 455,
+  "y": 918
+ },
+ "p_rock-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 387,
+  "y": 720
+ },
+ "p_rock-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 192,
+  "y": 672
+ },
+ "p_rock-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 0,
+  "y": 480
+ },
+ "p_scree-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 411,
+  "y": 720
+ },
+ "p_scree-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 240,
+  "y": 672
+ },
+ "p_scree-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 96,
+  "y": 480
+ },
+ "p_scrub-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 435,
+  "y": 720
+ },
+ "p_scrub-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 288,
+  "y": 672
+ },
+ "p_scrub-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 192,
+  "y": 480
+ },
+ "p_swimming_outdoor-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 336,
+  "y": 672
+ },
+ "p_swimming_outdoor-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 288,
+  "y": 480
+ },
+ "p_vineyard-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 459,
+  "y": 720
+ },
+ "p_vineyard-48": {
+  "height": 48,
+  "pixelRatio": 1,
+  "width": 48,
+  "x": 384,
+  "y": 672
+ },
+ "p_vineyard-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 384,
+  "y": 480
+ },
+ "p_wood-coniferous-192": {
+  "height": 192,
+  "pixelRatio": 1,
+  "width": 192,
+  "x": 0,
+  "y": 0
+ },
+ "p_wood-coniferous-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 0,
+  "y": 576
+ },
+ "p_wood-deciduous-192": {
+  "height": 192,
+  "pixelRatio": 1,
+  "width": 192,
+  "x": 192,
+  "y": 0
+ },
+ "p_wood-deciduous-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 96,
+  "y": 576
+ },
+ "p_wood-mixed-192": {
+  "height": 192,
+  "pixelRatio": 1,
+  "width": 192,
+  "x": 0,
+  "y": 192
+ },
+ "p_wood-mixed-96": {
+  "height": 96,
+  "pixelRatio": 1,
+  "width": 96,
+  "x": 192,
+  "y": 576
+ },
+ "s_ads-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 452,
+  "y": 894
+ },
+ "s_ads-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 483,
+  "y": 720
+ },
+ "s_ads-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 30,
+  "y": 720
+ },
+ "s_ads-30": {
+  "height": 30,
+  "pixelRatio": 1,
+  "width": 30,
+  "x": 0,
+  "y": 720
+ },
+ "s_airport-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 750
+ },
+ "s_alpine_hut-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 750
+ },
+ "s_alpine_hut_private-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 750
+ },
+ "s_alpine_hut_winter-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 750
+ },
+ "s_archaeological-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 750
+ },
+ "s_attraction-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 750
+ },
+ "s_bar-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 750
+ },
+ "s_bench-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 750
+ },
+ "s_biergarten-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 750
+ },
+ "s_block-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 750
+ },
+ "s_bollard-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 750
+ },
+ "s_border_control-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 750
+ },
+ "s_bridge_movable-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 750
+ },
+ "s_buddhist-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 750
+ },
+ "s_cable_car-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 750
+ },
+ "s_cafe-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 750
+ },
+ "s_camp_site-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 750
+ },
+ "s_car_shop-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 408,
+  "y": 750
+ },
+ "s_castle-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 432,
+  "y": 750
+ },
+ "s_cave_entrance-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 456,
+  "y": 750
+ },
+ "s_chair_lift-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 480,
+  "y": 750
+ },
+ "s_church-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 774
+ },
+ "s_cinema-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 774
+ },
+ "s_city-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 467,
+  "y": 918
+ },
+ "s_city_2-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 479,
+  "y": 918
+ },
+ "s_city_4-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 491,
+  "y": 918
+ },
+ "s_cliff-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 774
+ },
+ "s_climbing-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 774
+ },
+ "s_cycle_barrier-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 774
+ },
+ "s_defibrillator-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 774
+ },
+ "s_doctors-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 774
+ },
+ "s_drag_lift-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 774
+ },
+ "s_drinking_water-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 774
+ },
+ "s_embassy-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 774
+ },
+ "s_emergency_access_point-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 240,
+  "y": 774
+ },
+ "s_emergency_phone-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 267,
+  "y": 774
+ },
+ "s_farmyard-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 291,
+  "y": 774
+ },
+ "s_fastfood-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 315,
+  "y": 774
+ },
+ "s_firebrigade-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 339,
+  "y": 774
+ },
+ "s_ford-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 363,
+  "y": 774
+ },
+ "s_fountain-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 387,
+  "y": 774
+ },
+ "s_fuel-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 411,
+  "y": 774
+ },
+ "s_gate-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 435,
+  "y": 774
+ },
+ "s_geyser-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 459,
+  "y": 774
+ },
+ "s_golf-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 483,
+  "y": 774
+ },
+ "s_gondola-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 798
+ },
+ "s_goods_lift-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 798
+ },
+ "s_guidepost-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 798
+ },
+ "s_gym-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 798
+ },
+ "s_helipad-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 798
+ },
+ "s_hindu-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 798
+ },
+ "s_hospital-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 798
+ },
+ "s_hot_spring-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 798
+ },
+ "s_info_board-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 798
+ },
+ "s_info_office-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 798
+ },
+ "s_info_terminal-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 798
+ },
+ "s_information-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 798
+ },
+ "s_kindergarten-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 798
+ },
+ "s_kissing_gate-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 798
+ },
+ "s_ladder-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 798
+ },
+ "s_landing_site-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 798
+ },
+ "s_library-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 798
+ },
+ "s_lift_gate-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 408,
+  "y": 798
+ },
+ "s_lighthouse-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 432,
+  "y": 798
+ },
+ "s_memorial-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 456,
+  "y": 798
+ },
+ "s_memorial_plaque-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 480,
+  "y": 798
+ },
+ "s_memorial_statue-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 822
+ },
+ "s_memorial_stolperstein-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 822
+ },
+ "s_memorial_stone-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 822
+ },
+ "s_memorial_war-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 822
+ },
+ "s_mobile-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 822
+ },
+ "s_monument-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 822
+ },
+ "s_moovo_bike-22": {
+  "height": 22,
+  "pixelRatio": 1,
+  "width": 22,
+  "x": 408,
+  "y": 894
+ },
+ "s_mosque-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 822
+ },
+ "s_museum-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 822
+ },
+ "s_oneway-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 822
+ },
+ "s_oneway_rev-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 822
+ },
+ "s_pac-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 822
+ },
+ "s_parking-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 822
+ },
+ "s_parking_private-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 822
+ },
+ "s_peak-18": {
+  "height": 18,
+  "pixelRatio": 1,
+  "width": 18,
+  "x": 315,
+  "y": 918
+ },
+ "s_peak_l-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 57,
+  "y": 720
+ },
+ "s_peak_m-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 84,
+  "y": 720
+ },
+ "s_peak_noname-14": {
+  "height": 14,
+  "pixelRatio": 1,
+  "width": 14,
+  "x": 405,
+  "y": 918
+ },
+ "s_peak_small-18": {
+  "height": 18,
+  "pixelRatio": 1,
+  "width": 18,
+  "x": 333,
+  "y": 918
+ },
+ "s_peak_small_l-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 111,
+  "y": 720
+ },
+ "s_peak_small_m-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 138,
+  "y": 720
+ },
+ "s_pharmacy-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 822
+ },
+ "s_picnic_site-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 822
+ },
+ "s_place_of_worship-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 822
+ },
+ "s_playground-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 822
+ },
+ "s_playground_private-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 408,
+  "y": 822
+ },
+ "s_police-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 432,
+  "y": 822
+ },
+ "s_power_coal-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 456,
+  "y": 822
+ },
+ "s_power_gas-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 480,
+  "y": 822
+ },
+ "s_power_nuclear-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 846
+ },
+ "s_power_tower-9": {
+  "height": 9,
+  "pixelRatio": 1,
+  "width": 9,
+  "x": 19,
+  "y": 939
+ },
+ "s_power_water-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 846
+ },
+ "s_power_wind-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 846
+ },
+ "s_pt_bus_station_a-18": {
+  "height": 18,
+  "pixelRatio": 1,
+  "width": 18,
+  "x": 351,
+  "y": 918
+ },
+ "s_pt_bus_stop-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 6,
+  "x": 503,
+  "y": 918
+ },
+ "s_pt_bus_stop_shelter-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 7,
+  "x": 0,
+  "y": 939
+ },
+ "s_pt_ferry-18": {
+  "height": 18,
+  "pixelRatio": 1,
+  "width": 18,
+  "x": 369,
+  "y": 918
+ },
+ "s_pt_rail_taiwan-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 846
+ },
+ "s_pt_rail_thsr-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 846
+ },
+ "s_pt_subway_kaohsiung-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 846
+ },
+ "s_pt_subway_new_taipei-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 846
+ },
+ "s_pt_subway_taichung-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 846
+ },
+ "s_pt_subway_taipei-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 846
+ },
+ "s_pt_subway_taoyuan-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 846
+ },
+ "s_pub-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 846
+ },
+ "s_rail_funicular-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 846
+ },
+ "s_railway-crossing-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 846
+ },
+ "s_railway-crossing-small-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 846
+ },
+ "s_rapids-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 846
+ },
+ "s_recycling-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 846
+ },
+ "s_restaurant-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 846
+ },
+ "s_ruins-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 408,
+  "y": 846
+ },
+ "s_rungs-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 432,
+  "y": 846
+ },
+ "s_safety_rope-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 456,
+  "y": 846
+ },
+ "s_school-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 480,
+  "y": 846
+ },
+ "s_shelter-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 870
+ },
+ "s_shelter_basic_hut-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 870
+ },
+ "s_shelter_picnic-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 870
+ },
+ "s_shelter_rock-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 870
+ },
+ "s_shinto-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 870
+ },
+ "s_shooting-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 870
+ },
+ "s_shower-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 870
+ },
+ "s_slipway-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 870
+ },
+ "s_soccer-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 870
+ },
+ "s_sp_bm_japan1-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 473,
+  "y": 894
+ },
+ "s_sp_bm_japan2-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 0,
+  "y": 918
+ },
+ "s_sp_bm_new-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 21,
+  "y": 918
+ },
+ "s_sp_bm_water-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 42,
+  "y": 918
+ },
+ "s_sp_forest_trig-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 63,
+  "y": 918
+ },
+ "s_sp_mine-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 84,
+  "y": 918
+ },
+ "s_sp_mine_suppl-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 105,
+  "y": 918
+ },
+ "s_sp_navy_suppl-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 126,
+  "y": 918
+ },
+ "s_sp_navy_trig-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 147,
+  "y": 918
+ },
+ "s_sp_polygon-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 168,
+  "y": 918
+ },
+ "s_sp_replica-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 189,
+  "y": 918
+ },
+ "s_sp_satellite-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 210,
+  "y": 918
+ },
+ "s_sp_suppl-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 231,
+  "y": 918
+ },
+ "s_sp_taiwanp-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 252,
+  "y": 918
+ },
+ "s_sp_trig-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 165,
+  "y": 720
+ },
+ "s_sp_trig_C-27": {
+  "height": 27,
+  "pixelRatio": 1,
+  "width": 27,
+  "x": 192,
+  "y": 720
+ },
+ "s_sp_water_suppl-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 273,
+  "y": 918
+ },
+ "s_sp_water_trig-21": {
+  "height": 21,
+  "pixelRatio": 1,
+  "width": 21,
+  "x": 294,
+  "y": 918
+ },
+ "s_spring-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 870
+ },
+ "s_stadium-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 870
+ },
+ "s_stamp-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 870
+ },
+ "s_stile-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 870
+ },
+ "s_swimming_outdoor-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 870
+ },
+ "s_synagogue-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 870
+ },
+ "s_telephone-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 870
+ },
+ "s_tennis-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 870
+ },
+ "s_theatre-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 408,
+  "y": 870
+ },
+ "s_toilets-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 432,
+  "y": 870
+ },
+ "s_tower_communication-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 456,
+  "y": 870
+ },
+ "s_tower_observation-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 480,
+  "y": 870
+ },
+ "s_traffic_signal-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 0,
+  "y": 894
+ },
+ "s_trail_milestone-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 24,
+  "y": 894
+ },
+ "s_trailhead-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 48,
+  "y": 894
+ },
+ "s_turnstile-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 72,
+  "y": 894
+ },
+ "s_university-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 96,
+  "y": 894
+ },
+ "s_via_ferrata-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 120,
+  "y": 894
+ },
+ "s_viewpoint-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 144,
+  "y": 894
+ },
+ "s_volcano-18": {
+  "height": 18,
+  "pixelRatio": 1,
+  "width": 18,
+  "x": 387,
+  "y": 918
+ },
+ "s_volcano_small-12": {
+  "height": 12,
+  "pixelRatio": 1,
+  "width": 12,
+  "x": 7,
+  "y": 939
+ },
+ "s_water_well-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 168,
+  "y": 894
+ },
+ "s_water_well_drinking-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 192,
+  "y": 894
+ },
+ "s_waterfall-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 216,
+  "y": 894
+ },
+ "s_wayside_cross-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 240,
+  "y": 894
+ },
+ "s_wayside_shrine-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 264,
+  "y": 894
+ },
+ "s_weir-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 288,
+  "y": 894
+ },
+ "s_wilderness_hut-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 312,
+  "y": 894
+ },
+ "s_wilderness_hut_private-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 336,
+  "y": 894
+ },
+ "s_windmill-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 360,
+  "y": 894
+ },
+ "s_you_bike-22": {
+  "height": 22,
+  "pixelRatio": 1,
+  "width": 22,
+  "x": 430,
+  "y": 894
+ },
+ "s_zoo-24": {
+  "height": 24,
+  "pixelRatio": 1,
+  "width": 24,
+  "x": 384,
+  "y": 894
+ }
+}

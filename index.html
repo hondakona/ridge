@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<title>稜線 離線登山地圖</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="稜線">
+<meta name="theme-color" content="#f3f1e7">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="stylesheet" href="vendor/maplibre-gl.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div id="map"></div>
+
+<div class="top">
+  <button id="btnTracks" class="pill"><span id="trackName">匯入 GPX 軌跡</span></button>
+  <div class="stack">
+    <button id="btnLayers" aria-label="圖層"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.500-5zM2.500 12.500 12 17.500l9.500-5M2.500 16.800 12 21.800l9.500-5"/></svg></button>
+    <button id="btnOffline" aria-label="離線資料"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg><i id="dot"></i></button>
+    <button id="btnAwake" aria-label="螢幕保持開啟" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.500"/><path d="M12 1.500v3m0 15v3M1.500 12h3m15 0h3M4.600 4.600l2.100 2.100m10.600 10.600 2.100 2.100m0-14.800-2.100 2.100M6.700 17.300l-2.100 2.100"/></svg></button>
+  </div>
+</div>
+
+<div class="bottom">
+  <button id="btnLocate" aria-label="定位"><svg viewBox="0 0 24 24"><path d="M21 3 3 10.500l7.500 3L13.500 21z"/></svg></button>
+  <section id="sheet">
+    <p id="status" role="status"></p>
+    <div id="nav" hidden>
+      <div class="nums">
+        <div><b id="nLeft">–</b><span id="lLeft">剩餘距離</span></div>
+        <div><b id="nUp">–</b><span id="lUp">剩餘爬升</span></div>
+        <div><b id="nEle">–</b><span id="lEle">目前海拔</span></div>
+      </div>
+      <canvas id="profile" aria-label="高度剖面，左右滑動可查看各點"></canvas>
+      <p id="noEle" hidden>這條軌跡沒有高度資料。匯入高程檔後會自動補上。</p>
+    </div>
+    <button id="coord" hidden></button>
+  </section>
+</div>
+
+<dialog id="dlgTracks"><header><h2>軌跡</h2><button data-close>完成</button></header>
+  <div id="trackList"></div>
+  <button class="primary" data-import>匯入 GPX</button>
+  <h3>快速前往</h3>
+  <p class="hint">只會把地圖移到大概位置，不是路線。</p>
+  <div id="places"></div>
+</dialog>
+
+<dialog id="dlgLayers"><header><h2>圖層</h2><button data-close>完成</button></header>
+  <div class="seg" id="theme"><button data-v="style">標準</button><button data-v="paper">紙圖</button></div>
+  <div id="overlays"></div>
+</dialog>
+
+<dialog id="dlgOffline"><header><h2>離線資料</h2><button data-close>完成</button></header>
+  <p id="iosWarn" class="warn" hidden>請先用 Safari 的「分享 → 加入主畫面」，再從主畫面打開並匯入。在 Safari 裡匯入的資料不會帶到主畫面版。</p>
+  <ul id="checks"></ul>
+  <div id="job" hidden><p id="jobText"></p><progress id="jobBar" max="1" value="0"></progress><button id="jobCancel">取消</button></div>
+  <div id="jobButtons">
+    <button class="primary" id="dlMap">下載魯地圖（約 315 MB）</button>
+    <button id="dlDem">下載高程檔（約 53 MB）</button>
+    <button data-import>匯入手機裡的檔案</button>
+  </div>
+  <details><summary>手動下載</summary>
+    <p>用 Safari 下載到「檔案」App，再回來按「匯入手機裡的檔案」。</p>
+    <p><a href="https://rudymap.tw/v1/MOI_OSM_Taiwan_TOPO_Rudy.pmtiles" target="_blank" rel="noopener">魯地圖（含等高線）</a><br>
+    <a href="https://rudymap.tw/v1/taiwan_dem.pmtiles" target="_blank" rel="noopener">高程檔（地形陰影、補軌跡高度）</a><br>
+    <a href="https://rudymap.tw/v1/rudymap_pmtiles_style.zip" target="_blank" rel="noopener">新版圖例樣式（選用）</a></p>
+  </details>
+  <button id="wipe" class="danger">刪除地圖與高程檔</button>
+  <p class="hint">地圖：<a href="https://rudymap.tw" target="_blank" rel="noopener">魯地圖</a>，© Rudy Chung。圖資 © OpenStreetMap 貢獻者（ODbL）。等高線與高程：內政部 20 公尺 DTM。圖例樣式改作自 Tobias Kühn 的 Elevate（CC BY-NC-SA 3.0）。</p>
+  <p class="hint">僅供參考，請另備其他導航工具。</p>
+</dialog>
+
+<input id="file" type="file" multiple hidden>
+<div id="toast" role="alert" hidden></div>
+<script src="vendor/maplibre-gl.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="vendor/fflate.js"></script>
+<script type="module" src="app.js"></script>
+</body>
+</html>
