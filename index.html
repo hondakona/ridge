@@ -43,23 +43,17 @@
 </div>
 
 <dialog id="dlgTracks"><header><h2>選擇軌跡</h2><button data-close>完成</button></header>
-  <p class="hint" id="pickHint">點選軌跡，地圖會移到那條路線。</p>
+  <button class="primary" data-import>匯入 GPX</button>
+  <h3>我的軌跡</h3>
   <div id="trackList"></div>
-  <button class="primary" id="btnBaiyue">加入百岳路線</button>
-  <button class="second" data-import>匯入 GPX</button>
-  <h3>快速前往</h3>
-  <p class="hint">只會把地圖移到大概位置，不是路線。</p>
-  <div id="places"></div>
-</dialog>
-
-<dialog id="dlgBaiyue"><header><h2>百岳路線</h2><button data-close>完成</button></header>
+  <h3>百岳路線</h3>
+  <p class="hint" id="baiyueCount"></p>
   <input id="q" type="search" placeholder="搜尋路線或山名，例如 雪山、南二段" aria-label="搜尋百岳路線" autocomplete="off">
   <p class="warn">路線依 OpenStreetMap 步道推算，不是實際走過的 GPX，也不代表目前開放。出發前請查詢入山、入園與封閉公告，並比對近期的實走紀錄。</p>
   <div id="routeList"></div>
   <h3>到其他網站找實走 GPX</h3>
   <p class="hint">在網站上登入並下載 GPX 後，回到這裡按「匯入 GPX」。</p>
   <p class="links"><a href="https://hiking.biji.co/index.php?q=trail&amp;act=gpx_list" target="_blank" rel="noopener">健行筆記 GPX</a><a href="https://hikingbook.net" target="_blank" rel="noopener">Hikingbook</a></p>
-  <button class="second" data-import>匯入 GPX</button>
   <p class="hint">步道與山頭 © OpenStreetMap 貢獻者（ODbL），資料日期 2026-12-23。高度取自內政部 20 公尺 DTM，經魯地圖提供。</p>
 </dialog>
 
