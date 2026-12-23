@@ -12,7 +12,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false,
 };
 
 /* ---------- 小工具 ---------- */
@@ -170,6 +170,7 @@ async function initMap() {
   el.innerHTML = '<svg viewBox="0 0 44 44"><path id="cone" d="M22 1 31 16H13z" fill="#0b62d6" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="22" cy="22" r="10" fill="#0b62d6" stroke="#fff" stroke-width="3.5"/></svg>';
   me = new maplibregl.Marker({ element: el, rotationAlignment: 'map' });
   const pad = S.pad = () => {
+    if (S.sizing) return;   // 拉動剖面時先不動地圖，放開再調整
     // 地圖移動中改邊距會打斷動畫，等停下來再改
     if (S.map.isMoving()) return void S.map.once('moveend', pad);
     const h = $('sheet').offsetHeight;
@@ -563,6 +564,8 @@ function render() {
     $('lEle').textContent = gps != null ? 'GPS 海拔' : a?.ele != null ? '軌跡海拔' : '最高海拔';
   }
   $('btnProfile').setAttribute('aria-expanded', S.profile);
+  $('grip').hidden = $('pInfo').hidden = !S.profile || r.max == null;
+  setProfileH(S.profileH);
   $('profile').hidden = !S.profile || r.max == null; $('noEle').hidden = !S.profile || r.max != null;
   if (S.profile && r.max != null) drawProfile(r);
 }
@@ -573,23 +576,47 @@ $('coord').onclick = async () => {
 
 $('btnProfile').onclick = () => { S.profile = !S.profile; kv.set('profile', S.profile); render(); };
 
+// 拉動把手調整剖面高度；往上拉變高，往下拉變矮
+const maxH = () => Math.max(80, Math.min(300, innerHeight * .4));
+function setProfileH(h) {
+  h = Math.round(Math.max(38, Math.min(maxH(), h)));
+  $('profile').style.height = h + 'px'; $('grip').setAttribute('aria-valuenow', h);
+  return h;
+}
+{
+  const g = $('grip');
+  let y0 = 0, h0 = 0;
+  const end = () => { if (!S.sizing) return; S.sizing = false; kv.set('profileH', S.profileH); S.pad?.(); };
+  g.onpointerdown = e => { S.sizing = true; y0 = e.clientY; h0 = $('profile').clientHeight; try { g.setPointerCapture(e.pointerId); } catch {} };
+  g.onpointermove = e => { if (S.sizing) { S.profileH = setProfileH(h0 + y0 - e.clientY); render(); } };
+  g.onpointerup = g.onpointercancel = end;
+  g.onkeydown = e => {
+    const d = { ArrowUp: 20, ArrowDown: -20 }[e.key]; if (!d) return;
+    e.preventDefault(); S.profileH = setProfileH(S.profileH + d); kv.set('profileH', S.profileH); render();
+  };
+}
+
 const P = { l: 44, r: 12, t: 23, b: 17 };
 const nice = (span, n) => { const s = span / n, p = 10 ** Math.floor(Math.log10(s)); return [1, 2, 5, 10].map(k => k * p).find(v => v >= s); };
 function drawProfile(r) {
   const c = $('profile'), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
   if (!w) return;
-  if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
-  P.t = S.at || S.inspect != null ? 23 : 5;   // 有高度標籤時才在上方留位置
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+  // 圖很矮時只畫曲線，高度數字改放在標題列
+  const small = h < 90, look = S.inspect ?? S.at?.at, info = $('pInfo');
+  P.t = small ? 7 : look != null ? 23 : 5; P.b = h < 60 ? 2 : 17;
+  info.textContent = small && look != null ? `${S.inspect != null ? '此處' : '目前位置'} ${Math.round(atDistance(r, look).ele)} m` : '';
+  info.className = S.inspect != null ? 'look' : '';
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
   const span = Math.max(100, r.max - r.min), lo = r.min - span * .06, hi = r.min + span * 1.04, len = r.length || 1;
   const x = d => P.l + d / len * (w - P.l - P.r), y = e => h - P.b - (e - lo) / (hi - lo) * (h - P.t - P.b);
   g.font = '12px -apple-system,"PingFang TC",sans-serif'; g.fillStyle = '#586860'; g.strokeStyle = '#d3d3c4'; g.lineWidth = 1; g.textBaseline = 'middle'; g.textAlign = 'right';
-  const ey = nice(hi - lo, 2);
-  for (let e = Math.ceil(lo / ey) * ey; e <= hi; e += ey) { g.beginPath(); g.moveTo(P.l, y(e)); g.lineTo(w - P.r, y(e)); g.stroke(); g.fillText(e, P.l - 6, y(e)); }
+  const ey = nice(hi - lo, h < 90 ? 2 : h < 160 ? 3 : 5);
+  for (let e = Math.ceil(lo / ey) * ey; e <= hi; e += ey) { g.beginPath(); g.moveTo(P.l, y(e)); g.lineTo(w - P.r, y(e)); g.stroke(); if (y(e) < h - 6 && y(e) > 6) g.fillText(e, P.l - 6, y(e)); }
   g.textBaseline = 'alphabetic'; g.textAlign = 'center';
   const dx = nice(len / 1000, 5);
-  for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d * 1000); if (X < w - 32) g.fillText(+d.toFixed(2), X, h - 3); }
-  g.textAlign = 'right'; g.fillText('km', w - 2, h - 3);
+  if (P.b > 10) for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d * 1000); if (X < w - 32) g.fillText(+d.toFixed(2), X, h - 3); }
+  g.textAlign = 'right'; if (P.b > 10) g.fillText('km', w - 2, h - 3);
   // 每個像素取一個點，長軌跡也不會慢
   const line = [];
   for (let X = P.l; X <= w - P.r; X++) line.push([X, y(atDistance(r, (X - P.l) / (w - P.l - P.r) * len).ele)]);
@@ -605,11 +632,11 @@ function drawProfile(r) {
     const e = atDistance(r, d).ele, X = x(d), Y = y(e), s = `${name} ${Math.round(e)} m`;
     g.font = '700 14px -apple-system,"PingFang TC",sans-serif';
     const m = g.measureText(s).width / 2 + 8, c = Math.max(m, Math.min(w - m, X));
-    if (name) {
+    if (name && !small) {
       g.fillStyle = col; g.beginPath(); g.roundRect(c - m, 0, m * 2, 21, 6); g.fill();
       g.fillStyle = '#fff'; g.fillText(s, c, 15.5);
     }
-    g.beginPath(); g.moveTo(X, 21); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.moveTo(X, small ? 0 : 21); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
     g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
   };
   if (S.at) mark(S.at.at, '#0b62d6', S.inspect == null ? '目前位置' : '');
@@ -658,6 +685,7 @@ async function registerSW() {
     S.theme = await kv.get('theme') || 'style';
     S.layers = await kv.get('layers') || {};
     S.profile = await kv.get('profile') ?? true;
+    S.profileH = await kv.get('profileH') ?? 38;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
     if (current()?.segs.length) S.route = buildRoute(current());

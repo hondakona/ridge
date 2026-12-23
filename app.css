@@ -34,10 +34,15 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .nums b{display:block;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .nums b small{font-size:15px;font-weight:600;margin-left:3px}
 .nums span{font-size:14px;color:var(--mute)}
-#btnProfile{display:flex;align-items:center;gap:4px;min-height:44px;padding:0;font-size:15px;font-weight:600}
+.ph{display:flex;align-items:center;gap:10px}
+#pInfo{flex:1;min-width:0;font-size:14px;font-weight:700;color:var(--me);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pInfo.look{color:var(--ink)}
+#grip{display:flex;align-items:center;gap:4px;min-height:44px;min-width:72px;justify-content:flex-end;padding:0;font-size:14px;font-weight:600;color:var(--mute);touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none}
+#grip svg{width:20px;height:20px}
+#btnProfile{flex:none;display:flex;align-items:center;gap:4px;min-height:44px;padding:0;font-size:15px;font-weight:600}
 #btnProfile svg{width:20px;height:20px;transform:rotate(-90deg)}
 #btnProfile[aria-expanded=true] svg{transform:none}
-#profile{display:block;width:100%;height:75px;touch-action:none}
+#profile{display:block;width:100%;height:38px;touch-action:none}
 #noEle{margin:6px 0;color:var(--mute);font-size:15px}
 #coord{font-size:14px;color:var(--mute);min-height:36px;padding:0;font-variant-numeric:tabular-nums}
 .me{width:44px;height:44px}
