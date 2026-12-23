@@ -17,7 +17,7 @@ const PLACES = [['玉山群峰', 120.957, 23.47], ['雪山主東', 121.245, 24.3
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true,
 };
 
 /* ---------- 小工具 ---------- */
@@ -112,13 +112,15 @@ async function buildStyle() {
   // 軌跡畫在所有線條之上、山名與圖示之下
   const top = s.layers.findLastIndex(l => l.type !== 'symbol') + 1;
   s.layers.splice(top, 0,
-    { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#6b3fa0', 'line-width': w(2, 4), 'line-opacity': .75 } },
-    { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#fff', 'line-width': w(5, 10), 'line-opacity': .85 } },
-    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#8d6b7d', '#d4147c'], 'line-width': w(3, 5.5) } });
+    // 螢光黃在淺色地圖上要有深色外框才看得清楚
+    { id: 'x-ocase', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(3, 5.5), 'line-opacity': .6 } },
+    { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#e4ff00', 'line-width': w(1.5, 3) } },
+    { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11) } },
+    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } });
   s.layers.push(
     { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#0b62d6', 'fill-opacity': .13 } },
-    { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#d4147c', 'circle-stroke-width': 3 } },
-    { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#8c0b50', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
+    { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#17241f', 'circle-stroke-width': 3 } },
+    { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#17241f', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
     { id: 'x-cur', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#17241f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
   );
   s.sources = src;
@@ -197,7 +199,7 @@ function fitTrack(t) {
   const b = new maplibregl.LngLatBounds();
   t.segs.flat().forEach(p => b.extend([p[0], p[1]]));
   t.wpts.forEach(w => b.extend([w.lon, w.lat]));
-  if (!b.isEmpty()) { setFollow(0); S.map.stop(); S.pad(); S.map.fitBounds(b, { padding: 36, maxZoom: 15, duration: 600 }); }
+  if (!b.isEmpty()) { setFollow(0); S.map.stop(); S.pad(); S.map.fitBounds(b, { padding: { top: 40, bottom: 105, left: 40, right: 40 }, maxZoom: 15, duration: 600 }); }
 }
 
 // 從高程檔查海拔；軌跡沒有高度時用來補上
@@ -242,7 +244,7 @@ function trackInfo(t) {
   return `${d} ${u}` + (r.max == null ? '，沒有高度資料' : `，爬升 ${Math.round(r.up.at(-1))} m，下降 ${Math.round(r.down.at(-1))} m${t.demEle ? '（高度取自高程檔）' : ''}`);
 }
 function renderTracks() {
-  const box = $('trackList'); box.textContent = '';
+  const box = $('trackList'); box.textContent = ''; $('pickHint').hidden = !S.tracks.length;
   if (!S.tracks.length) box.innerHTML = '<p class="hint">還沒有軌跡。可以匯入從健行筆記、Hikingbook 等處下載的 GPX 檔。</p>';
   for (const t of S.tracks) {
     const d = document.createElement('div'); d.className = 'trk' + (t.id === S.active ? ' on' : '');
@@ -250,6 +252,7 @@ function renderTracks() {
     const main = document.createElement('button');
     const n = document.createElement('strong'); n.textContent = t.name;
     const i = document.createElement('small'); i.textContent = trackInfo(t);
+    main.setAttribute('aria-pressed', t.id === S.active);
     main.append(n, i); main.onclick = () => { $('dlgTracks').close(); activate(t.id, true); };
     const acts = document.createElement('div'); acts.className = 'acts';
     acts.append(
@@ -497,6 +500,7 @@ $('btnAwake').onclick = async () => {
 /* ---------- 下方面板 ---------- */
 function render() {
   const t = current(), r = S.route, st = $('status');
+  $('trackHint').hidden = !t;
   $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '匯入 GPX 軌跡';
   $('nav').hidden = !r;
   const age = S.fix ? (Date.now() - S.fix.time) / 1000 : 0;
@@ -529,22 +533,25 @@ function render() {
     num('nEle', e != null ? [Math.round(e), 'm'] : ['–']);
     $('lEle').textContent = gps != null ? 'GPS 海拔' : a?.ele != null ? '軌跡海拔' : '最高海拔';
   }
-  $('profile').hidden = r.max == null; $('noEle').hidden = r.max != null;
-  if (r.max != null) drawProfile(r);
+  $('btnProfile').setAttribute('aria-expanded', S.profile);
+  $('profile').hidden = !S.profile || r.max == null; $('noEle').hidden = !S.profile || r.max != null;
+  if (S.profile && r.max != null) drawProfile(r);
 }
 $('coord').onclick = async () => {
   const s = `${S.fix.lat.toFixed(6)}, ${S.fix.lon.toFixed(6)}`;
   try { await navigator.clipboard.writeText(s); toast('已複製座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 
-const P = { l: 44, r: 10, t: 10, b: 20 };
+$('btnProfile').onclick = () => { S.profile = !S.profile; kv.set('profile', S.profile); render(); };
+
+const P = { l: 44, r: 12, t: 26, b: 20 };
 const nice = (span, n) => { const s = span / n, p = 10 ** Math.floor(Math.log10(s)); return [1, 2, 5, 10].map(k => k * p).find(v => v >= s); };
 function drawProfile(r) {
   const c = $('profile'), w = c.clientWidth, h = c.clientHeight, dpr = devicePixelRatio || 1;
   if (!w) return;
   if (c.width !== Math.round(w * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const span = Math.max(100, r.max - r.min), lo = r.min - span * .08, hi = r.min + span * 1.06, len = r.length || 1;
+  const span = Math.max(100, r.max - r.min), lo = r.min - span * .2, hi = r.min + span * 1.04, len = r.length || 1;
   const x = d => P.l + d / len * (w - P.l - P.r), y = e => h - P.b - (e - lo) / (hi - lo) * (h - P.t - P.b);
   g.font = '12px -apple-system,"PingFang TC",sans-serif'; g.fillStyle = '#586860'; g.strokeStyle = '#d3d3c4'; g.lineWidth = 1; g.textBaseline = 'middle'; g.textAlign = 'right';
   const ey = nice(hi - lo, 3);
@@ -561,15 +568,31 @@ function drawProfile(r) {
     g.beginPath(); g.moveTo(s[0][0], h - P.b); s.forEach(p => g.lineTo(...p)); g.lineTo(s.at(-1)[0], h - P.b); g.fillStyle = col; g.fill();
   };
   const at = S.at ? x(S.at.at) : P.l;
-  area(P.l, at + 1, '#cfc6cb'); area(at, w, '#f3c3dc');
-  g.beginPath(); line.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = '#d4147c'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
-  const mark = (d, col) => {
-    const X = x(d), Y = y(atDistance(r, d).ele);
-    g.beginPath(); g.moveTo(X, P.t - 6); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
+  area(P.l, at + 1, '#c9cabb'); area(at, w, '#e4ff00');
+  g.beginPath(); line.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = '#17241f'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
+  // 標出整條路線的最高與最低點
+  const tag = (i, up) => {
+    const X = x(r.cum[i]), Y = y(r.ele[i]), s = (up ? '最高 ' : '最低 ') + Math.round(r.ele[i]) + ' m';
+    const m = g.measureText(s).width / 2;
+    g.fillStyle = '#17241f'; g.beginPath(); g.arc(X, Y, 3, 0, 7); g.fill();
+    g.fillText(s, Math.max(P.l + m, Math.min(w - P.r - m, X)), up ? Y - 7 : Y + 15);
+  };
+  g.textAlign = 'center'; g.font = '600 12px -apple-system,"PingFang TC",sans-serif';
+  if (S.inspect == null && !S.at) tag(r.ele.indexOf(r.max), true);
+  tag(r.ele.indexOf(r.min), false);
+  const mark = (d, col, name) => {
+    const e = atDistance(r, d).ele, X = x(d), Y = y(e), s = `${name} ${Math.round(e)} m`;
+    g.font = '700 14px -apple-system,"PingFang TC",sans-serif';
+    const m = g.measureText(s).width / 2 + 8, c = Math.max(m, Math.min(w - m, X));
+    if (name) {
+      g.fillStyle = col; g.beginPath(); g.roundRect(c - m, 0, m * 2, 21, 6); g.fill();
+      g.fillStyle = '#fff'; g.fillText(s, c, 15.5);
+    }
+    g.beginPath(); g.moveTo(X, 21); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
     g.beginPath(); g.arc(X, Y, 6, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
   };
-  if (S.at) mark(S.at.at, '#0b62d6');
-  if (S.inspect != null) mark(S.inspect, '#17241f');
+  if (S.at) mark(S.at.at, '#0b62d6', S.inspect == null ? '目前位置' : '');
+  if (S.inspect != null) mark(S.inspect, '#17241f', '此處');
 }
 {
   const c = $('profile');
@@ -619,6 +642,7 @@ async function registerSW() {
     S.pack = await kv.get('pack') || null;
     S.theme = await kv.get('theme') || 'style';
     S.layers = await kv.get('layers') || {};
+    S.profile = await kv.get('profile') ?? true;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
     if (current()?.segs.length) S.route = buildRoute(current());

@@ -1,4 +1,4 @@
-:root{--paper:#f3f1e7;--ink:#17241f;--mute:#586860;--line:#d3d3c4;--pine:#1f3d34;--track:#d4147c;--me:#0b62d6;--bad:#b3261e;--ok:#1c7a45}
+:root{--paper:#f3f1e7;--ink:#17241f;--mute:#586860;--line:#d3d3c4;--pine:#1f3d34;--track:#e4ff00;--me:#0b62d6;--bad:#b3261e;--ok:#1c7a45}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 html,body{margin:0;height:100%;overflow:hidden;background:var(--paper);color:var(--ink);font:17px/1.45 -apple-system,"PingFang TC","Noto Sans TC",sans-serif;-webkit-text-size-adjust:100%}
@@ -10,7 +10,10 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .top>*{pointer-events:auto}
 .pill,.stack,#btnLocate{background:var(--paper);box-shadow:0 1px 5px #17241f55}
 .pill{min-height:48px;padding:0 18px;border-radius:24px;font-weight:600;min-width:0}
-.pill span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pill{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:8px;align-items:center;text-align:left;padding-block:5px}
+.pill svg{width:20px;height:20px;grid-area:1/2/span 2}
+.pill small{font-size:12px;font-weight:500;color:var(--mute);line-height:1.2}
+.pill span{grid-column:1;line-height:1.3;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .stack{border-radius:14px;flex:none}
 .stack button{width:50px;height:50px;display:grid;place-items:center;position:relative}
 .stack button+button{border-top:1px solid var(--line)}
@@ -30,7 +33,10 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .nums b{display:block;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .nums b small{font-size:15px;font-weight:600;margin-left:3px}
 .nums span{font-size:14px;color:var(--mute)}
-#profile{display:block;width:100%;height:112px;touch-action:none}
+#btnProfile{display:flex;align-items:center;gap:4px;min-height:44px;padding:0;font-size:15px;font-weight:600}
+#btnProfile svg{width:20px;height:20px;transform:rotate(-90deg)}
+#btnProfile[aria-expanded=true] svg{transform:none}
+#profile{display:block;width:100%;height:150px;touch-action:none}
 #noEle{margin:6px 0;color:var(--mute);font-size:15px}
 #coord{font-size:14px;color:var(--mute);min-height:36px;padding:0;font-variant-numeric:tabular-nums}
 .me{width:44px;height:44px}
@@ -62,11 +68,12 @@ progress{width:100%;height:12px;accent-color:var(--pine)}
 #jobCancel{min-height:44px;padding:0;font-weight:600;color:var(--bad)}
 #jobText{margin:0 0 6px;font-variant-numeric:tabular-nums}
 .trk{border-bottom:1px solid var(--line);padding:8px 0}
-.trk>button{display:block;width:100%;text-align:left;padding:6px 0;min-height:44px}
+.trk>button{display:block;width:100%;text-align:left;position:relative;padding:6px 0 6px 38px;min-height:44px}
 .trk strong{display:block}
-.trk.on strong{color:var(--track)}
+.trk>button::before{content:"";position:absolute;left:2px;top:9px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mute)}
+.trk.on>button::before{border:6px solid var(--ink);background:var(--track)}
 .trk small{color:var(--mute);font-size:14px}
-.trk .acts{display:flex;gap:20px}
+.trk .acts{padding-left:38px;display:flex;gap:20px}
 .trk .acts button{min-height:44px;padding:0;font-size:15px;font-weight:600;color:var(--me)}
 .trk .acts .danger{color:var(--bad);margin-left:auto}
 #places{display:flex;flex-wrap:wrap;gap:8px}

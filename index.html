@@ -16,7 +16,7 @@
 <div id="map"></div>
 
 <div class="top">
-  <button id="btnTracks" class="pill"><span id="trackName">匯入 GPX 軌跡</span></button>
+  <button id="btnTracks" class="pill"><small id="trackHint" hidden>選擇軌跡</small><span id="trackName">匯入 GPX 軌跡</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="stack">
     <button id="btnLayers" aria-label="圖層"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.500-5zM2.500 12.500 12 17.500l9.500-5M2.500 16.800 12 21.800l9.500-5"/></svg></button>
     <button id="btnOffline" aria-label="離線資料"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg><i id="dot"></i></button>
@@ -34,6 +34,7 @@
         <div><b id="nUp">–</b><span id="lUp">剩餘爬升</span></div>
         <div><b id="nEle">–</b><span id="lEle">目前海拔</span></div>
       </div>
+      <button id="btnProfile" aria-expanded="true" aria-controls="profile">高度剖面<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
       <canvas id="profile" aria-label="高度剖面，左右滑動可查看各點"></canvas>
       <p id="noEle" hidden>這條軌跡沒有高度資料。匯入高程檔後會自動補上。</p>
     </div>
@@ -41,7 +42,8 @@
   </section>
 </div>
 
-<dialog id="dlgTracks"><header><h2>軌跡</h2><button data-close>完成</button></header>
+<dialog id="dlgTracks"><header><h2>選擇軌跡</h2><button data-close>完成</button></header>
+  <p class="hint" id="pickHint">點選軌跡，地圖會移到那條路線。</p>
   <div id="trackList"></div>
   <button class="primary" data-import>匯入 GPX</button>
   <h3>快速前往</h3>
