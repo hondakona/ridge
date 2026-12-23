@@ -1,4 +1,5 @@
 android/**/build/
 android/.gradle/
 *.apk
+!download/*.apk
 *.jks
