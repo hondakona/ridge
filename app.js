@@ -749,7 +749,7 @@ function renderSpot() {
   const b = document.createElement('b');
   b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
   const away = S.fix ? `，離我 ${km(dist([S.fix.lon, S.fix.lat], [p.lon, p.lat])).join(' ')}（直線）` : '';
-  box.append('點選處 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
+  box.append('點選處高度 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
 }
 function addPick(ats) {
   if (!S.pick.length) S.pick = [ats[0]];
