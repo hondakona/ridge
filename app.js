@@ -613,7 +613,7 @@ function render() {
   else msg = `已定位，精度 ±${Math.round(S.fix.acc)} m`;
   if (S.pick && !stale) { msg = S.pick.length ? '再點第二點（B）' : '在軌跡或剖面圖上點第一點（A）'; bad = false; }
   if (st.textContent !== msg) st.textContent = msg;
-  st.className = bad ? 'bad' : '';
+  st.className = bad ? stale ? 'bad stale' : 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
   if (S.fix) { $('coord').hidden = false; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
   if (!r) return;

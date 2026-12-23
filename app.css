@@ -15,11 +15,14 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pill small[hidden]+span{grid-row:1/span 2}
 .pill small{font-size:12px;font-weight:500;color:var(--mute);line-height:1.2}
 .pill span{grid-column:1;line-height:1.3;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.stack{border-radius:14px;flex:none}
-.stack button{width:50px;height:50px;display:grid;place-items:center;position:relative}
+.stack{border-radius:10px;flex:none}
+.stack button{width:33px;height:33px;display:grid;place-items:center;position:relative}
 .stack button+button{border-top:1px solid var(--line)}
-#btnAwake[aria-pressed=true]{background:var(--pine);color:#ffe08a;border-radius:0 0 14px 14px}
-#dot{position:absolute;top:9px;right:9px;width:11px;height:11px;border-radius:50%;background:var(--bad);border:2px solid var(--paper)}
+#btnAwake[aria-pressed=true]{background:var(--pine);color:#ffe08a;border-radius:0 0 10px 10px}
+/* 圖示變小，但往左多留可點範圍，戴手套也按得到 */
+.stack button::before{content:"";position:absolute;inset:0 0 0 -14px}
+.stack svg{width:17px;height:17px}
+#dot{position:absolute;top:5px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--bad);border:1.5px solid var(--paper)}
 #dot.ok{background:var(--ok)}
 .bottom{position:fixed;z-index:2;left:0;right:0;bottom:0;pointer-events:none;max-width:560px;margin:auto}
 .bottom>*{pointer-events:auto}
@@ -28,12 +31,12 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #btnLocate.on svg{fill:currentColor}
 #btnLocate.turn{background:var(--me);color:#fff}
 #sheet{-webkit-user-select:none;user-select:none;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -1px 6px #17241f44;padding:12px 16px calc(env(safe-area-inset-bottom) + 10px)}
-#status{margin:0;font-weight:600}
+#status{margin:0;font-weight:600;font-size:14px}
 #status.bad{background:var(--bad);color:#fff;border-radius:10px;padding:9px 12px}
-.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:8px 0 6px}
-.nums b{display:block;font-size:27px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
-.nums b small{font-size:15px;font-weight:600;margin-left:3px}
-.nums span{font-size:14px;color:var(--mute)}
+.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:5px 0 2px}
+.nums b{display:block;font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
+.nums b small{font-size:12px;font-weight:600;margin-left:3px}
+.nums span{display:block;font-size:12px;line-height:1.25;color:var(--mute)}
 .ph{display:flex;align-items:center;gap:10px}
 #pInfo{flex:1;min-width:0;font-size:14px;font-weight:700;color:var(--me);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pInfo.look{color:var(--ink)}
@@ -45,15 +48,17 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #profile{display:block;width:100%;height:38px;touch-action:none}
 #btnPick{flex:none;min-height:36px;padding:0 12px;border:1.5px solid var(--pine);border-radius:18px;font-size:14px;font-weight:600}
 #btnPick.on{background:var(--pine);color:#fff}
-#segInfo{display:flex;align-items:center;gap:8px;margin:2px 0 0;font-size:14px;line-height:1.35;font-variant-numeric:tabular-nums}
+#segInfo{display:flex;align-items:center;gap:8px;margin:1px 0 0;font-size:14px;line-height:1.25;font-variant-numeric:tabular-nums}
 #segText{flex:1;min-width:0}
-#btnPace{flex:none;min-height:36px;padding:0;font-size:14px;font-weight:600;color:var(--me)}
-.mid #status{font-size:15px}.mid .nums{margin:4px 0 0}.mid .nums b{font-size:22px}.mid .nums b small{font-size:13px}.mid .nums span{font-size:13px}
-.mini #status{font-size:13px}.mini .nums{margin:2px 0 0}.mini .nums b{font-size:17px}.mini .nums b small{font-size:12px}.mini .nums span{font-size:12px}
-.mini #btnProfile{font-size:13px;min-height:36px}.mini #coord{font-size:12px;min-height:30px}
-.mini #status.bad,.mid #status.bad{font-size:15px;padding:7px 10px}
+#btnPace{position:relative;flex:none;padding:0;line-height:1.25;font-size:14px;font-weight:600;color:var(--me)}
+.mid #status{font-size:13px}.mid .nums{margin:3px 0 0}.mid .nums b{font-size:17px}.mid .nums b small{font-size:11px}.mid .nums span{font-size:11px}
+.mini #status{font-size:12px}.mini .nums{margin:2px 0 0}.mini .nums b{font-size:15px}.mini .nums b small{font-size:11px}.mini .nums span{font-size:11px}
+.mini #btnProfile{font-size:13px;min-height:36px}.mini #coord{font-size:12px}
+#sheet #status.bad{font-size:14px;padding:6px 10px}
+#sheet #status.stale{font-size:9px;line-height:1.3;padding:3px 8px;border-radius:6px}
 #noEle{margin:6px 0;color:var(--mute);font-size:15px}
-#coord{font-size:14px;color:var(--mute);min-height:36px;padding:0;font-variant-numeric:tabular-nums}
+#btnPace::after{content:"";position:absolute;inset:-12px -8px}
+#coord{display:block;font-size:14px;line-height:1.25;color:var(--mute);padding:0;font-variant-numeric:tabular-nums}
 .me{width:44px;height:44px}
 .me svg{width:44px;height:44px;stroke:none}
 .me.old{filter:grayscale(1);opacity:.7}
