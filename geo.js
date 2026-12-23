@@ -17,7 +17,10 @@ export function parseGPX(text, fallbackName) {
     const lon = parseFloat(el.getAttribute('lon')), lat = parseFloat(el.getAttribute('lat'));
     if (!(Math.abs(lon) <= 180 && Math.abs(lat) <= 90)) return null;
     const ele = parseFloat(child(el, 'ele'));
-    return [lon, lat, Number.isFinite(ele) ? ele : null];
+    const time = Date.parse(child(el, 'time'));
+    const p = [lon, lat, Number.isFinite(ele) ? ele : null];
+    if (Number.isFinite(time)) p.push(time);
+    return p;
   };
   const wpts = all(doc, 'wpt').map(el => {
     const p = point(el);
@@ -61,7 +64,11 @@ export function buildRoute(track) {
     up.push(u); down.push(v);
   });
   const known = ele.filter(e => e != null);
+  // 時間：有完整且遞增的時間紀錄就用紀錄，另外以 Naismith 法則估計（每小時 5 公里，每爬升 600 公尺加 1 小時）
+  const timed = pts.length > 1 && pts.every((p, i) => p[3] != null && (!i || p[3] >= pts[i - 1][3])) && pts.at(-1)[3] > pts[0][3];
   return {
+    time: timed ? pts.map(p => (p[3] - pts[0][3]) / 3.6e6) : null,
+    est: cum.map((c, i) => c / 5000 + up[i] / 600),
     pts, cum, brk, ele, up, down, length: d,
     min: known.length ? known.reduce((a, b) => Math.min(a, b)) : null,
     max: known.length ? known.reduce((a, b) => Math.max(a, b)) : null,
@@ -94,6 +101,15 @@ function smooth(pts, cum) {
 // 找出目前位置在路線上的哪裡。去回同路或路線交叉時，
 // 距離差不多的候選中，選最接近上次進度的一個，並優先往前走的方向。
 export function locate(route, pos, last = null) {
+  const passes = passesAt(route, pos);
+  if (!passes.length) return null;
+  if (last == null) return passes[0];
+  const cost = c => c.off + (c.at >= last - 30 ? c.at - last : (last - c.at) * 8) * 0.05;
+  return passes.reduce((a, b) => cost(b) < cost(a) ? b : a);
+}
+
+// 路線每次經過這個位置的地方（去回同路會有兩個）
+export function passesAt(route, pos) {
   const { pts, cum, brk } = route;
   const kx = R * rad * Math.cos(pos[1] * rad), ky = R * rad;
   const cand = [];
@@ -108,7 +124,6 @@ export function locate(route, pos, last = null) {
     if (off < best) best = off;
     if (off < best + 25) cand.push({ off, i, t, at: cum[i - 1] + t * (cum[i] - cum[i - 1]) });
   }
-  if (!cand.length) return null;
   // 把相連的候選併成一組，每組代表路線經過這裡的一次，取最貼近的點
   const passes = [];
   let end = -Infinity;
@@ -118,9 +133,7 @@ export function locate(route, pos, last = null) {
     else if (c.off < passes.at(-1).off) passes[passes.length - 1] = c;
     end = c.at;
   }
-  if (last == null) return passes[0];
-  const cost = c => c.off + (c.at >= last - 30 ? c.at - last : (last - c.at) * 8) * 0.05;
-  return passes.reduce((a, b) => cost(b) < cost(a) ? b : a);
+  return passes;
 }
 
 // 某個距離處的座標、高度與累計爬升
@@ -133,7 +146,7 @@ export function atDistance(route, d) {
   return {
     lon: pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t,
     lat: pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t,
-    ele: mix(ele), up: mix(up), down: mix(down),
+    ele: mix(ele), up: mix(up), down: mix(down), est: mix(route.est), time: route.time ? mix(route.time) : null,
   };
 }
 

@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt } from './geo.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1,
 };
 
 /* ---------- 小工具 ---------- */
@@ -100,7 +100,7 @@ async function buildStyle() {
   s.sprite = S.pack?.styles[S.theme] ? 'ridgepack://pack/' + dir(S.theme) : new URL('style/' + dir(S.theme), location.href).href;
   Object.assign(src, {
     others: { type: 'geojson', data: othersData() }, active: { type: 'geojson', data: activeData() },
-    wpts: { type: 'geojson', data: wptData() }, acc: { type: 'geojson', data: accData() }, cursor: { type: 'geojson', data: cursorData() },
+    wpts: { type: 'geojson', data: wptData() }, range: { type: 'geojson', data: rangeData() }, acc: { type: 'geojson', data: accData() }, cursor: { type: 'geojson', data: cursorData() },
   });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
   const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 9, a, 16, b];
@@ -110,12 +110,15 @@ async function buildStyle() {
     // 螢光黃在淺色地圖上要有深色外框才看得清楚
     { id: 'x-ocase', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(3, 5.5), 'line-opacity': .6 } },
     { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#e4ff00', 'line-width': w(1.5, 3) } },
+    { id: 'x-range', type: 'line', source: 'range', filter: ['==', '$type', 'LineString'], layout: round, paint: { 'line-color': '#0b62d6', 'line-width': w(12, 19), 'line-opacity': .8 } },
     { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11) } },
     { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } });
   s.layers.push(
     { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#0b62d6', 'fill-opacity': .13 } },
     { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#17241f', 'circle-stroke-width': 3 } },
     { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#17241f', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
+    { id: 'x-ab', type: 'circle', source: 'range', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 12, 'circle-color': '#0b62d6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
+    { id: 'x-abn', type: 'symbol', source: 'range', filter: ['==', '$type', 'Point'], layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-allow-overlap': true, 'text-ignore-placement': true }, paint: { 'text-color': '#fff' } },
     { id: 'x-cur', type: 'circle', source: 'cursor', paint: { 'circle-radius': 8, 'circle-color': '#17241f', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
   );
   s.sources = src;
@@ -149,8 +152,21 @@ const cursorData = () => {
   const a = atDistance(S.route, S.inspect);
   return FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }]);
 };
+// 選取的兩點與中間路段
+const rangeData = () => {
+  const r = S.route, ab = S.range || S.pick;
+  if (!r || !ab?.length) return FC([]);
+  const f = ab.map((d, i) => { const a = atDistance(r, d); return { type: 'Feature', properties: { name: 'AB'[i] }, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }; });
+  if (S.range) {
+    const [a, b] = S.range, pt = d => { const x = atDistance(r, d); return [x.lon, x.lat]; }, segs = [[pt(a)]];
+    r.pts.forEach((p, i) => { if (r.cum[i] <= a || r.cum[i] >= b) return; if (r.brk[i]) segs.push([]); segs.at(-1).push(p); });
+    segs.at(-1).push(pt(b));
+    f.unshift(line(segs.filter(s => s.length > 1)));
+  }
+  return FC(f);
+};
 const setData = (id, d) => S.map?.getSource(id)?.setData(d);
-function redrawTracks() { setData('others', othersData()); setData('active', activeData()); setData('wpts', wptData()); setData('cursor', cursorData()); }
+function redrawTracks() { setData('others', othersData()); setData('active', activeData()); setData('wpts', wptData()); setData('cursor', cursorData()); setData('range', rangeData()); }
 
 let me;
 async function initMap() {
@@ -163,6 +179,7 @@ async function initMap() {
   S.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110 }), 'bottom-left');
   S.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://rudymap.tw">魯地圖</a>' }), 'bottom-left');
   S.map.on('dragstart', () => setFollow(0));
+  S.map.on('click', tapMap);
   S.map.on('moveend', () => { const c = S.map.getCenter(); kv.set('view', { center: [c.lng, c.lat], zoom: S.map.getZoom() }).catch(() => {}); });
   S.map.on('error', e => console.error(e.error || e));
   const el = document.createElement('div');
@@ -183,7 +200,7 @@ const restyle = async () => S.map.setStyle(await buildStyle());
 
 /* ---------- 軌跡 ---------- */
 async function activate(id, fit) {
-  S.active = id; S.at = null; S.inspect = null;
+  S.active = id; S.at = null; S.inspect = null; S.range = null; S.pick = null;
   const t = current();
   S.route = t?.segs.length ? buildRoute(t) : null;
   if (t && !t.shown && !t.baiyue) { t.shown = true; await tracks.put(t); }
@@ -527,9 +544,59 @@ $('btnAwake').onclick = async () => {
   $('btnAwake').setAttribute('aria-pressed', awake);
 };
 
+/* ---------- 點選軌跡 ---------- */
+// 點地圖上的軌跡：剖面圖標出對應點；選兩點時則當作端點
+let inspectOff;
+function tapMap(e) {
+  const r = S.route; if (!r) return;
+  const pos = [e.lngLat.lng, e.lngLat.lat], ps = passesAt(r, pos), hit = ps.length && (() => {
+    const a = atDistance(r, ps[0].at), q = S.map.project([a.lon, a.lat]);
+    return Math.hypot(q.x - e.point.x, q.y - e.point.y) < 26;
+  })();
+  if (!hit) {
+    if (S.pick) toast('請點在黃色軌跡上');
+    else if (S.inspect != null) { S.inspect = null; setData('cursor', cursorData()); render(); }
+    return;
+  }
+  if (S.pick) return addPick(ps.map(p => p.at));
+  clearTimeout(inspectOff);
+  const ok = S.range ? ps.filter(p => p.at >= S.range[0] - 1 && p.at <= S.range[1] + 1) : ps;
+  if (!ok.length) return toast('這點不在選取的兩點之間');
+  // 去回同路時，再點一次同個位置會切換去程與回程
+  const i = ok.findIndex(p => S.inspect != null && Math.abs(p.at - S.inspect) < Math.max(60, r.length * .004));
+  S.inspect = ok[(i + 1) % ok.length].at;
+  if (ok.length > 1) toast(`這裡會經過 ${ok.length} 次，目前是第 ${(i + 1) % ok.length + 1} 次。再點一次可切換`);
+  setFollow(0); setData('cursor', cursorData()); render();
+}
+function addPick(ats) {
+  if (!S.pick.length) S.pick = [ats[0]];
+  else {
+    // 第二點取離第一點最近的那次經過
+    const a = S.pick[0], b = ats.reduce((x, y) => Math.abs(y - a) < Math.abs(x - a) ? y : x);
+    if (Math.abs(b - a) < 20) return toast('兩點太近，請再點遠一點');
+    S.range = [Math.min(a, b), Math.max(a, b)]; S.pick = null;
+  }
+  S.inspect = null; setData('cursor', cursorData()); setData('range', rangeData()); render();
+}
+$('btnPick').onclick = () => {
+  clearTimeout(inspectOff);
+  if (S.range || S.pick) { S.range = null; S.pick = null; } else { S.pick = []; setFollow(0); }
+  S.inspect = null; setData('cursor', cursorData()); setData('range', rangeData()); render();
+};
+const PACES = [['快', 1.2], ['一般', 1.5], ['慢', 2]];
+$('btnPace').onclick = () => { S.pace = (S.pace + 1) % 3; kv.set('pace', S.pace); render(); };
+const hm = h => { const m = Math.round(h * 60); return m < 60 ? `${m}\u2060分` : `${Math.floor(m / 60)}\u2060時\u2060${m % 60}\u2060分`; };
+const clock = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
+// 兩個距離之間的統計
+function between(r, a, b) {
+  const p = atDistance(r, a), q = atDistance(r, b);
+  return { km: b - a, up: q.up - p.up, down: q.down - p.down, est: (q.est - p.est) * PACES[S.pace][1], time: r.time ? q.time - p.time : null };
+}
+
 /* ---------- 下方面板 ---------- */
 function render() {
   const t = current(), r = S.route, st = $('status');
+  $('sheet').className = !r ? '' : !S.profile ? 'mini' : S.profileH < 60 ? 'mid' : '';
   $('trackHint').hidden = !t;
   $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '選擇或匯入軌跡';
   $('nav').hidden = !r;
@@ -544,6 +611,7 @@ function render() {
   else if (r && S.at && S.at.off > OFF_ROUTE) { msg = `偏離軌跡 ${km(S.at.off).join(' ')}`; bad = true; }
   else if (r && S.at) msg = `在軌跡上，已走 ${km(S.at.at).join(' ')}`;
   else msg = `已定位，精度 ±${Math.round(S.fix.acc)} m`;
+  if (S.pick && !stale) { msg = S.pick.length ? '再點第二點（B）' : '在軌跡或剖面圖上點第一點（A）'; bad = false; }
   if (st.textContent !== msg) st.textContent = msg;
   st.className = bad ? 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
@@ -554,6 +622,11 @@ function render() {
     num('nLeft', km(S.inspect)); $('lLeft').textContent = '距起點';
     num('nUp', r.max == null ? ['–'] : [Math.round(look.up), 'm']); $('lUp').textContent = '累計爬升';
     num('nEle', look.ele == null ? ['–'] : [Math.round(look.ele), 'm']); $('lEle').textContent = '該點海拔';
+  } else if (S.range) {
+    const v = between(r, ...S.range);
+    num('nLeft', km(v.km)); $('lLeft').textContent = 'A 到 B 距離';
+    num('nUp', r.max == null ? ['–'] : [Math.round(v.up), 'm']); $('lUp').textContent = r.max == null ? '爬升' : `爬升，降 ${Math.round(v.down)} m`;
+    num('nEle', [clock(v.time ?? v.est)]); $('lEle').textContent = v.time != null ? '紀錄時間' : '估計時間';
   } else {
     const a = S.at ? atDistance(r, S.at.at) : null;
     num('nLeft', km(r.length - (S.at?.at ?? 0))); $('lLeft').textContent = a ? '剩餘距離' : '總距離';
@@ -565,6 +638,14 @@ function render() {
   }
   $('btnProfile').setAttribute('aria-expanded', S.profile);
   $('grip').hidden = $('pInfo').hidden = !S.profile || r.max == null;
+  $('btnPick').hidden = $('segInfo').hidden = !S.profile;
+  $('btnPick').textContent = S.range ? '顯示全程' : S.pick ? '取消' : '選兩點'; $('btnPick').className = S.pick ? 'on' : '';
+  if (S.profile) {
+    const [a, b, n] = look ? [S.range?.[0] ?? 0, S.inspect, S.range ? 'A 到此處' : '起點到此處'] : S.range ? [...S.range, 'A 到 B'] : [0, r.length, '全程'];
+    const v = between(r, a, b);
+    $('segText').textContent = `${n} ${km(v.km).join(' ')}` + (r.max == null ? '' : `，↑${Math.round(v.up)} ↓${Math.round(v.down)} m`) + (v.time != null ? `，紀錄\u2060${hm(v.time)}（含休息）` : '') + `，估\u2060${hm(v.est)}`;
+    $('btnPace').textContent = '腳程：' + PACES[S.pace][0];
+  }
   setProfileH(S.profileH);
   $('profile').hidden = !S.profile || r.max == null; $('noEle').hidden = !S.profile || r.max != null;
   if (S.profile && r.max != null) drawProfile(r);
@@ -603,28 +684,38 @@ function drawProfile(r) {
   if (!w) return;
   if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
   // 圖很矮時只畫曲線，高度數字改放在標題列
-  const small = h < 90, look = S.inspect ?? S.at?.at, info = $('pInfo');
-  P.t = small ? 7 : look != null ? 23 : 5; P.b = h < 60 ? 2 : 17;
+  const [d0, d1] = S.range || [0, r.length || 1], inR = d => d != null && d >= d0 - 1 && d <= d1 + 1;
+  const atIn = inR(S.at?.at) ? S.at.at : null;
+  const small = h < 90, look = S.inspect ?? atIn, info = $('pInfo');
+  P.t = small ? 7 : look != null || S.pick?.length ? 23 : 5; P.b = h < 60 ? 2 : h < 110 ? 17 : 31;
   info.textContent = small && look != null ? `${S.inspect != null ? '此處' : '目前位置'} ${Math.round(atDistance(r, look).ele)} m` : '';
   info.className = S.inspect != null ? 'look' : '';
   const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
-  const span = Math.max(100, r.max - r.min), lo = r.min - span * .06, hi = r.min + span * 1.04, len = r.length || 1;
-  const x = d => P.l + d / len * (w - P.l - P.r), y = e => h - P.b - (e - lo) / (hi - lo) * (h - P.t - P.b);
+  let mn = Infinity, mx = -Infinity;
+  for (let i = 0; i <= 400; i++) { const e = atDistance(r, d0 + (d1 - d0) * i / 400).ele; mn = Math.min(mn, e); mx = Math.max(mx, e); }
+  if (!S.range) { mn = r.min; mx = r.max; }
+  const span = Math.max(S.range ? 40 : 100, mx - mn), lo = mn - span * .06, hi = mn + span * 1.04, len = d1 - d0;
+  const x = d => P.l + (d - d0) / len * (w - P.l - P.r), y = e => h - P.b - (e - lo) / (hi - lo) * (h - P.t - P.b);
   g.font = '12px -apple-system,"PingFang TC",sans-serif'; g.fillStyle = '#586860'; g.strokeStyle = '#d3d3c4'; g.lineWidth = 1; g.textBaseline = 'middle'; g.textAlign = 'right';
   const ey = nice(hi - lo, h < 90 ? 2 : h < 160 ? 3 : 5);
   for (let e = Math.ceil(lo / ey) * ey; e <= hi; e += ey) { g.beginPath(); g.moveTo(P.l, y(e)); g.lineTo(w - P.r, y(e)); g.stroke(); if (y(e) < h - 6 && y(e) > 6) g.fillText(e, P.l - 6, y(e)); }
   g.textBaseline = 'alphabetic'; g.textAlign = 'center';
   const dx = nice(len / 1000, 5);
-  if (P.b > 10) for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d * 1000); if (X < w - 32) g.fillText(+d.toFixed(2), X, h - 3); }
-  g.textAlign = 'right'; if (P.b > 10) g.fillText('km', w - 2, h - 3);
+  if (P.b > 10) for (let d = 0; d <= len / 1000 + 1e-9; d += dx) { const X = x(d0 + d * 1000); if (X >= w - 32) continue;
+    g.fillText(+d.toFixed(2), X, h - P.b + 14);
+    // 刻度下方是從起點（或 A 點）算起的時間
+    if (P.b > 20) { const v = between(r, d0, d0 + d * 1000); g.fillText(clock(v.time ?? v.est), X, h - 3); }
+  }
+  g.textAlign = 'right'; if (P.b > 10) g.fillText('km', w - 2, h - P.b + 14);
+  if (P.b > 20) g.fillText('時間', w - 2, h - 3);
   // 每個像素取一個點，長軌跡也不會慢
   const line = [];
-  for (let X = P.l; X <= w - P.r; X++) line.push([X, y(atDistance(r, (X - P.l) / (w - P.l - P.r) * len).ele)]);
+  for (let X = P.l; X <= w - P.r; X++) line.push([X, y(atDistance(r, d0 + (X - P.l) / (w - P.l - P.r) * len).ele)]);
   const area = (a, b, col) => {
     const s = line.filter(p => p[0] >= a && p[0] <= b); if (s.length < 2) return;
     g.beginPath(); g.moveTo(s[0][0], h - P.b); s.forEach(p => g.lineTo(...p)); g.lineTo(s.at(-1)[0], h - P.b); g.fillStyle = col; g.fill();
   };
-  const at = S.at ? x(S.at.at) : P.l;
+  const at = S.at ? Math.max(P.l, Math.min(w - P.r, x(S.at.at))) : P.l;
   area(P.l, at + 1, '#c9cabb'); area(at, w, '#e4ff00');
   g.beginPath(); line.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = '#17241f'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
   g.textAlign = 'center';
@@ -639,20 +730,23 @@ function drawProfile(r) {
     g.beginPath(); g.moveTo(X, small ? 0 : 21); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
     g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
   };
-  if (S.at) mark(S.at.at, '#0b62d6', S.inspect == null ? '目前位置' : '');
+  if (atIn != null) mark(atIn, '#0b62d6', S.inspect == null ? '目前位置' : '');
   if (S.inspect != null) mark(S.inspect, '#17241f', '此處');
+  if (S.pick?.length) mark(S.pick[0], '#0b62d6', 'A');
 }
 {
   const c = $('profile');
-  let off;
   const move = e => {
     const b = c.getBoundingClientRect(), k = (e.clientX - b.left - P.l) / (b.width - P.l - P.r);
-    S.inspect = Math.max(0, Math.min(1, k)) * S.route.length; setData('cursor', cursorData()); render();
+    const [d0, d1] = S.range || [0, S.route.length];
+    S.inspect = d0 + Math.max(0, Math.min(1, k)) * (d1 - d0); setData('cursor', cursorData()); render();
   };
-  c.onpointerdown = e => { clearTimeout(off); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
+  c.onpointerdown = e => { clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
   c.onpointermove = e => { if (e.buttons) move(e); };
   // 放開後停留幾秒再回到目前位置的數字
-  c.onpointerup = c.onpointercancel = () => { off = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
+  c.onpointerup = () => { if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
+  c.onpointercancel = () => hide();
+  const hide = () => { inspectOff = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
 }
 addEventListener('resize', render);
 setInterval(render, 5000);
@@ -686,6 +780,7 @@ async function registerSW() {
     S.layers = await kv.get('layers') || {};
     S.profile = await kv.get('profile') ?? true;
     S.profileH = await kv.get('profileH') ?? 38;
+    S.pace = await kv.get('pace') ?? 1;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
     if (current()?.segs.length) S.route = buildRoute(current());

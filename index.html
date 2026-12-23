@@ -36,8 +36,10 @@
       </div>
       <div class="ph"><button id="btnProfile" aria-expanded="true" aria-controls="profile">高度剖面<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
         <span id="pInfo"></span>
-        <button id="grip" role="slider" aria-label="調整高度剖面的高度" aria-orientation="vertical" aria-valuemin="38" aria-valuemax="300"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg>拉動</button></div>
+        <button id="btnPick">選兩點</button>
+        <button id="grip" role="slider" aria-label="調整高度剖面的高度" aria-orientation="vertical" aria-valuemin="38" aria-valuemax="300"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg></button></div>
       <canvas id="profile" aria-label="高度剖面，左右滑動可查看各點"></canvas>
+      <p id="segInfo"><span id="segText"></span><button id="btnPace"></button></p>
       <p id="noEle" hidden>這條軌跡沒有高度資料。匯入高程檔後會自動補上。</p>
     </div>
     <button id="coord" hidden></button>
