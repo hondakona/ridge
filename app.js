@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist } from './geo.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -12,7 +12,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null,
 };
 
 /* ---------- 小工具 ---------- */
@@ -203,7 +203,7 @@ async function activate(id, fit) {
   S.active = id; S.at = null; S.inspect = null; S.range = null; S.pick = null;
   const t = current();
   S.route = t?.segs.length ? buildRoute(t) : null;
-  if (t && !t.shown && !t.baiyue) { t.shown = true; await tracks.put(t); }
+  if (t && !t.shown && !t.baiyue && !t.cat) { t.shown = true; await tracks.put(t); }
   await kv.set('active', id);
   match(); redrawTracks(); render();
   if (fit && t) fitTrack(t);
@@ -271,6 +271,9 @@ function trackRow(t, info) {
       btn('反轉方向', async () => { Object.assign(t, reverseTrack(t)); localStorage.removeItem('progress'); await tracks.put(t); await activate(t.id); renderTracks(); toast('已反轉起點與終點'); }),
       btn('重設進度', () => { localStorage.removeItem('progress'); S.at = null; match(); redrawTracks(); render(); $('dlgTracks').close(); toast('已從起點重新計算進度'); }));
   } else acts.append(btn(t.shown ? '隱藏' : '疊加', async () => { t.shown = !t.shown; await tracks.put(t); redrawTracks(); renderTracks(); }));
+  if (!t.baiyue && !on) acts.append(btn(t.cat === 'b2' ? '移到我的軌跡' : '移到百岳2', async () => {
+    t.cat = t.cat === 'b2' ? null : 'b2'; if (t.cat) t.peaks ??= peaksOn(t); await tracks.put(t); renderTracks();
+  }));
   if (!t.baiyue) acts.append(btn('刪除', async () => {
     if (!confirm(`刪除「${t.name}」？`)) return;
     await tracks.del(t.id); S.tracks = S.tracks.filter(x => x !== t);
@@ -280,11 +283,32 @@ function trackRow(t, info) {
   d.append(main, acts);
   return d;
 }
+// 這條軌跡 100 公尺內經過哪些百岳
+function peaksOn(t) {
+  if (!baiyue) return null;
+  const pts = t.segs.flat();
+  return baiyue.peaks.flatMap(([, , lon, lat], i) => pts.some(p => Math.abs(p[1] - lat) < .001 && Math.abs(p[0] - lon) < .001 && dist(p, [lon, lat]) < 100) ? [i + 1] : []);
+}
+const tabOf = t => t?.baiyue ? 'b1' : t?.cat === 'b2' ? 'b2' : t ? 'mine' : null;
+function showTab(k) {
+  S.tab = k;
+  for (const b of document.querySelectorAll('#tabs button')) { b.className = b.dataset.t === k ? 'on' : ''; b.setAttribute('aria-selected', b.dataset.t === k); }
+  for (const x of ['mine', 'b1', 'b2']) $('tab-' + x).hidden = x !== k;
+}
+document.querySelectorAll('#tabs button').forEach(b => { b.onclick = () => showTab(b.dataset.t); });
+function renderB2() {
+  const list = S.tracks.filter(t => t.cat === 'b2'), names = p => (p || []).map(n => baiyue.peaks[n - 1][0]);
+  $('b2List').replaceChildren(...list.map(t => trackRow(t, [trackInfo(t), t.peaks?.length ? '百岳：' + names(t.peaks).join('、') : '沒有經過百岳山頂'])));
+  const got = new Set(list.flatMap(t => t.peaks || []));
+  $('b2Count').textContent = list.length ? `${list.length} 條軌跡，涵蓋 ${got.size} 座百岳` : '';
+  $('b2Miss').hidden = !baiyue || !list.length || got.size === 100;
+  if (baiyue) $('b2MissText').textContent = baiyue.peaks.filter((_, i) => !got.has(i + 1)).map(p => p[0]).join('、');
+}
 function renderTracks() {
-  const mine = S.tracks.filter(t => !t.baiyue), box = $('trackList');
+  const mine = S.tracks.filter(t => !t.baiyue && t.cat !== 'b2'), box = $('trackList');
   box.replaceChildren(...mine.map(t => trackRow(t, [trackInfo(t)])));
   if (!mine.length) box.innerHTML = '<p class="hint">還沒有自己的軌跡。可以匯入從健行筆記、Hikingbook 下載的 GPX。</p>';
-  renderRoutes();
+  renderRoutes(); renderB2();
 }
 
 /* ---------- 內建百岳路線 ---------- */
@@ -321,13 +345,14 @@ function renderRoutes() {
 $('q').oninput = renderRoutes;
 
 /* ---------- 匯入 ---------- */
-document.querySelectorAll('[data-import]').forEach(b => { b.onclick = () => $('file').click(); });
+document.querySelectorAll('[data-import]').forEach(b => { b.onclick = () => { S.importTo = b.dataset.import || null; $('file').click(); }; });
 $('file').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; await importFiles(fs); };
 addEventListener('dragover', e => e.preventDefault());
 addEventListener('drop', e => { e.preventDefault(); importFiles([...e.dataTransfer.files]); });
 
 async function importFiles(files) {
   let last = null, first = true;
+  const before = S.tracks.length;
   for (const f of files) {
     try {
       const head = new Uint8Array(await f.slice(0, 32).arrayBuffer()), sig = String.fromCharCode(...head);
@@ -338,12 +363,20 @@ async function importFiles(files) {
     } catch (e) { console.error(e); if (first) { toast(`${f.name}：${e.message}`); first = false; } }
   }
   if (last) { $('dlgTracks').close(); $('dlgOffline').close(); await activate(last, true); }
+  const added = S.tracks.length - before;
+  if (S.importTo && last) toast(added ? `已加入 ${added} 條軌跡到百岳2` : '這些軌跡已經匯入過了');
+  S.importTo = null;
 }
 async function importGPX(text, file) {
   if (!/<gpx[\s>]/i.test(text.slice(0, 5000))) throw new Error('不支援這種檔案。可以匯入 GPX、PMTiles 或魯地圖樣式 zip');
   let id;
   for (const t of parseGPX(text, file.replace(/\.gpx$/i, ''))) {
-    const rec = { ...t, id: crypto.randomUUID(), shown: true, added: Date.now() };
+    const n = t.segs.flat().length;
+    const same = S.importTo && S.tracks.find(x => x.cat === S.importTo && x.name === t.name && x.segs.flat().length === n);
+    if (same) { id ??= same.id; continue; }
+    // 百岳2 可能一次匯入很多條，預設不全部疊在地圖上
+    const rec = { ...t, id: crypto.randomUUID(), shown: !S.importTo, added: Date.now(), cat: S.importTo };
+    if (S.importTo) rec.peaks = peaksOn(rec);
     await fillEle(rec); await tracks.put(rec); S.tracks.unshift(rec); id ??= rec.id;
   }
   navigator.storage?.persist?.();
@@ -758,7 +791,7 @@ addEventListener('resize', render);
 setInterval(render, 5000);
 
 /* ---------- 啟動 ---------- */
-$('btnTracks').onclick = () => { $('q').value = ''; renderTracks(); show('dlgTracks'); };
+$('btnTracks').onclick = () => { $('q').value = ''; renderTracks(); showTab(tabOf(current()) || S.tab || 'b1'); show('dlgTracks'); };
 $('btnLayers').onclick = () => { renderLayers(); show('dlgLayers'); };
 $('btnOffline').onclick = () => { renderChecks(); show('dlgOffline'); };
 async function registerSW() {

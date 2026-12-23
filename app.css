@@ -101,13 +101,14 @@ progress{width:100%;height:12px;accent-color:var(--pine)}
 .trk strong{display:block}
 .trk>button::before{content:"";position:absolute;left:2px;top:9px;width:22px;height:22px;box-sizing:border-box;border-radius:50%;border:2px solid var(--mute)}
 .trk.on>button::before{border:6px solid var(--ink);background:var(--track)}
-.trk small{color:var(--mute);font-size:14px}
+.trk small{display:block;color:var(--mute);font-size:14px}
 .trk .acts{padding-left:38px;display:flex;gap:20px}
 .trk .acts button{min-height:44px;padding:0;font-size:15px;font-weight:600;color:var(--me)}
 .trk .acts .danger{color:var(--bad);margin-left:auto}
 .seg{display:flex;background:#e2e1d3;border-radius:12px;padding:3px;margin-bottom:10px}
 .seg button{flex:1;min-height:42px;border-radius:10px;font-weight:600}
 .seg .on{background:#fff;box-shadow:0 1px 3px #0003}
+#b2Count{font-weight:600;margin:10px 0 0}
 #overlays label{display:flex;justify-content:space-between;align-items:center;min-height:48px;border-bottom:1px solid var(--line)}
 #overlays input{width:24px;height:24px;accent-color:var(--pine)}
 #toast{position:fixed;z-index:9;left:16px;right:16px;top:calc(env(safe-area-inset-top) + 72px);margin:auto;max-width:460px;background:var(--ink);color:#fff;padding:13px 16px;border-radius:12px;border:0}
