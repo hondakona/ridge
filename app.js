@@ -584,8 +584,10 @@ $('btnPick').onclick = () => {
   S.inspect = null; setData('cursor', cursorData()); setData('range', rangeData()); render();
 };
 const PACES = [['快', 1.2], ['一般', 1.5], ['慢', 2]];
-$('btnPace').onclick = () => { S.pace = (S.pace + 1) % 3; kv.set('pace', S.pace); render(); };
-const hm = h => { const m = Math.round(h * 60); return m < 60 ? `${m}\u2060分` : `${Math.floor(m / 60)}\u2060時\u2060${m % 60}\u2060分`; };
+// 選兩點時，點估計時間可以切換腳程
+$('cell3').onclick = () => {
+  if (!$('cell3').classList.contains('pace')) return;
+  S.pace = (S.pace + 1) % 3; kv.set('pace', S.pace); render(); };
 const clock = h => { const m = Math.round(h * 60); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; };
 // 兩個距離之間的統計
 function between(r, a, b) {
@@ -618,35 +620,39 @@ function render() {
   if (S.fix) { $('coord').hidden = false; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
   if (!r) return;
   const look = S.inspect != null ? atDistance(r, S.inspect) : null, end = r.up.at(-1);
+  const noE = r.max == null;
+  const climb = (name, up, down) => {
+    num('nUp', noE ? ['–'] : [Math.round(up), 'm']); $('lUp').textContent = name + '爬升';
+    num('nDown', noE ? ['–'] : [Math.round(down), 'm']); $('lDown').textContent = name + '下降';
+  };
+  let pace = false;
   if (look) {
-    num('nLeft', km(S.inspect)); $('lLeft').textContent = '距起點';
-    num('nUp', r.max == null ? ['–'] : [Math.round(look.up), 'm']); $('lUp').textContent = '累計爬升';
+    // 選了兩點時，改顯示到 B 點還有多遠
+    num('nLeft', km(S.range ? S.range[1] - S.inspect : S.inspect)); $('lLeft').textContent = S.range ? '距 B 點' : '距起點';
+    const v = S.range ? between(r, S.inspect, S.range[1]) : look;
+    climb(S.range ? '到 B ' : '累計', v.up, v.down);
     num('nEle', look.ele == null ? ['–'] : [Math.round(look.ele), 'm']); $('lEle').textContent = '該點海拔';
   } else if (S.range) {
     const v = between(r, ...S.range);
     num('nLeft', km(v.km)); $('lLeft').textContent = 'A 到 B 距離';
-    num('nUp', r.max == null ? ['–'] : [Math.round(v.up), 'm']); $('lUp').textContent = r.max == null ? '爬升' : `爬升，降 ${Math.round(v.down)} m`;
-    num('nEle', [clock(v.time ?? v.est)]); $('lEle').textContent = v.time != null ? '紀錄時間' : '估計時間';
+    climb('總', v.up, v.down);
+    pace = v.time == null;
+    num('nEle', [clock(v.time ?? v.est)]); $('lEle').textContent = pace ? `估時・${PACES[S.pace][0]}` : '紀錄時間';
   } else {
     const a = S.at ? atDistance(r, S.at.at) : null;
     num('nLeft', km(r.length - (S.at?.at ?? 0))); $('lLeft').textContent = a ? '剩餘距離' : '總距離';
-    num('nUp', r.max == null ? ['–'] : [Math.round(end - (a?.up ?? 0)), 'm']); $('lUp').textContent = a ? '剩餘爬升' : '總爬升';
+    climb(a ? '剩餘' : '總', end - (a?.up ?? 0), r.down.at(-1) - (a?.down ?? 0));
     const gps = S.fix?.ele;
     const e = gps ?? a?.ele ?? r.max;
     num('nEle', e != null ? [Math.round(e), 'm'] : ['–']);
     $('lEle').textContent = gps != null ? 'GPS 海拔' : a?.ele != null ? '軌跡海拔' : '最高海拔';
   }
+  $('cell3').className = pace ? 'pace' : '';
   $('btnProfile').setAttribute('aria-expanded', S.profile);
   $('grip').hidden = $('pInfo').hidden = !S.profile || r.max == null;
-  $('btnPick').hidden = $('segInfo').hidden = !S.profile;
-  $('btnPick').textContent = S.range ? '顯示全程' : S.pick ? '取消' : '選兩點'; $('btnPick').className = S.pick ? 'on' : '';
-  if (S.profile) {
-    const [a, b, n] = look ? [S.range?.[0] ?? 0, S.inspect, S.range ? 'A 到此處' : '起點到此處'] : S.range ? [...S.range, 'A 到 B'] : [0, r.length, '全程'];
-    const v = between(r, a, b);
-    $('segText').textContent = `${n} ${km(v.km).join(' ')}` + (r.max == null ? '' : `，↑${Math.round(v.up)} ↓${Math.round(v.down)} m`) + (v.time != null ? `，紀錄\u2060${hm(v.time)}（含休息）` : '') + `，估\u2060${hm(v.est)}`;
-    $('btnPace').textContent = '腳程：' + PACES[S.pace][0];
-  }
+  $('btnPick').hidden = !S.profile;
   setProfileH(S.profileH);
+  $('btnPick').textContent = S.range ? '顯示全程' : S.pick ? '取消' : '選兩點'; $('btnPick').className = S.pick ? 'on' : '';
   $('profile').hidden = !S.profile || r.max == null; $('noEle').hidden = !S.profile || r.max != null;
   if (S.profile && r.max != null) drawProfile(r);
 }

@@ -33,7 +33,11 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #sheet{-webkit-user-select:none;user-select:none;background:var(--paper);border-radius:18px 18px 0 0;box-shadow:0 -1px 6px #17241f44;padding:12px 16px calc(env(safe-area-inset-bottom) + 10px)}
 #status{margin:0;font-weight:600;font-size:14px}
 #status.bad{background:var(--bad);color:#fff;border-radius:10px;padding:9px 12px}
-.nums{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:5px 0 2px}
+.ud p{display:flex;align-items:baseline;gap:5px;margin:0;white-space:nowrap}
+.nums .ud span{line-height:1.15}
+#cell3.pace{cursor:pointer}
+#cell3.pace span{color:var(--me);font-weight:600}
+.nums{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.45fr) minmax(0,1fr);gap:8px;margin:5px 0 2px}
 .nums b{display:block;font-size:20px;line-height:1.15;font-variant-numeric:tabular-nums;letter-spacing:-.01em;white-space:nowrap}
 .nums b small{font-size:12px;font-weight:600;margin-left:3px}
 .nums span{display:block;font-size:12px;line-height:1.25;color:var(--mute)}
@@ -48,16 +52,12 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #profile{display:block;width:100%;height:38px;touch-action:none}
 #btnPick{flex:none;min-height:36px;padding:0 12px;border:1.5px solid var(--pine);border-radius:18px;font-size:14px;font-weight:600}
 #btnPick.on{background:var(--pine);color:#fff}
-#segInfo{display:flex;align-items:center;gap:8px;margin:1px 0 0;font-size:14px;line-height:1.25;font-variant-numeric:tabular-nums}
-#segText{flex:1;min-width:0}
-#btnPace{position:relative;flex:none;padding:0;line-height:1.25;font-size:14px;font-weight:600;color:var(--me)}
 .mid #status{font-size:13px}.mid .nums{margin:3px 0 0}.mid .nums b{font-size:17px}.mid .nums b small{font-size:11px}.mid .nums span{font-size:11px}
 .mini #status{font-size:12px}.mini .nums{margin:2px 0 0}.mini .nums b{font-size:15px}.mini .nums b small{font-size:11px}.mini .nums span{font-size:11px}
 .mini #btnProfile{font-size:13px;min-height:36px}.mini #coord{font-size:12px}
 #sheet #status.bad{font-size:14px;padding:6px 10px}
 #sheet #status.stale{font-size:9px;line-height:1.3;padding:3px 8px;border-radius:6px}
 #noEle{margin:6px 0;color:var(--mute);font-size:15px}
-#btnPace::after{content:"";position:absolute;inset:-12px -8px}
 #coord{display:block;font-size:14px;line-height:1.25;color:var(--mute);padding:0;font-variant-numeric:tabular-nums}
 .me{width:44px;height:44px}
 .me svg{width:44px;height:44px;stroke:none}
