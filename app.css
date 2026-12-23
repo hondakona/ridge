@@ -15,6 +15,18 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .pill small[hidden]+span{grid-row:1/span 2}
 .pill small{font-size:12px;font-weight:500;color:var(--mute);line-height:1.2}
 .pill span{grid-column:1;line-height:1.3;display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex:none;pointer-events:none}.side>*{pointer-events:auto}
+#compass{width:58px;padding:0;display:flex;flex-direction:column;align-items:center;gap:2px;margin-right:-6px}
+#compass svg{width:58px;height:58px;stroke:none;overflow:visible;filter:drop-shadow(0 1px 2px #17241f66)}
+#compass .face{fill:var(--paper);stroke:var(--ink);stroke-width:1.5}
+#compass .tick{stroke:var(--mute);stroke-width:1.6}
+#compass .n{fill:#e0261b}
+#compass text{font:600 9.5px -apple-system,"PingFang TC","Noto Sans TC",sans-serif;text-anchor:middle;fill:var(--mute)}
+#compass .nt{font-size:14px;font-weight:800;fill:var(--ink)}
+#needle{fill:#39ff14;stroke:var(--ink);stroke-width:1.5;stroke-linejoin:round;transform-origin:32px 32px}
+#dial{transform-origin:32px 32px}
+#bearingText{background:var(--paper);border-radius:8px;padding:1px 6px;font-size:12px;font-weight:700;line-height:1.35;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 1px 3px #17241f55}
+#bearingText:empty{display:none}
 .stack{border-radius:10px;flex:none}
 .stack button{width:33px;height:33px;display:grid;place-items:center;position:relative}
 .stack button+button{border-top:1px solid var(--line)}

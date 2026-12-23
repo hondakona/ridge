@@ -193,6 +193,7 @@ async function initMap() {
   setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 5000);
   S.map.on('dragstart', () => setFollow(0));
   S.map.on('click', tapMap);
+  S.map.on('rotate', drawCompass);
   S.map.on('moveend', () => { const c = S.map.getCenter(); kv.set('view', { center: [c.lng, c.lat], zoom: S.map.getZoom() }).catch(() => {}); });
   S.map.on('error', e => console.error(e.error || e));
   const el = document.createElement('div');
@@ -551,7 +552,7 @@ function setFollow(n) {
   $('btnLocate').className = n === 2 ? 'on turn' : n ? 'on' : '';
   if (n === 1 && S.map?.getBearing()) S.map.easeTo({ bearing: 0, duration: 300 });
 }
-let compass = '', lastTurn = 0;   // compass：'' 還沒問、ask、on、denied、none
+let compass = '', lastTurn = 0, lastDial = 0;   // compass：'' 還沒問、ask、on、denied、none
 async function startCompass() {
   if (native || compass === 'ask' || compass === 'on') return;
   const D = window.DeviceOrientationEvent;
@@ -568,14 +569,30 @@ async function startCompass() {
 }
 // 地圖要轉向哪裡：有羅盤用羅盤，沒有就用走路的方向
 const facing = () => S.heading ?? S.fix?.course ?? null;
-function compassHelp() {
-  if (S.follow !== 2 || S.heading != null) return;
+function compassHelp(asked) {
+  if ((S.follow !== 2 && !asked) || S.heading != null) return;
   const why = compass === 'denied' ? '沒有取得「動作與方向」權限' : '這個瀏覽器沒有提供羅盤';
-  toast(ios && !installed ? `${why}。請改用 Safari 加到主畫面，再從主畫面打開。現在會改用走路的方向轉動地圖`
-    : compass === 'denied' ? `${why}。請把 App 完全關掉再打開，按定位後選「允許」。現在會改用走路的方向轉動地圖` : `${why}。會改用走路的方向轉動地圖`);
+  toast(ios && !installed ? `${why}。請改用 Safari 加到主畫面，再從主畫面打開。地圖會改用走路的方向轉動`
+    : compass === 'denied' ? `${why}。請把 App 完全關掉再打開，按定位後選「允許」。地圖會改用走路的方向轉動` : `${why}。地圖會改用走路的方向轉動`);
 }
+// 地圖右上的羅盤：紅色 N 永遠指向北方，綠色箭頭是手機面對的方向
+const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+function drawCompass() {
+  const b = S.map?.getBearing() ?? 0, h = S.heading;
+  $('dial').style.transform = `rotate(${-b}deg)`;
+  $('needle').style.display = h == null ? 'none' : ''; if (h != null) $('needle').style.transform = `rotate(${h - b}deg)`;
+  const t = h == null ? '' : `${DIRS[Math.round(h / 45) % 8]} ${Math.round(h) % 360}°`;
+  if ($('bearingText').textContent !== t) $('bearingText').textContent = t;
+}
+$('compass').onclick = () => {
+  startCompass();
+  if (native && S.watch == null) startGPS();   // Android 的方向感應器跟著定位一起啟動
+  if (S.follow === 2) setFollow(1); else S.map?.easeTo({ bearing: 0, duration: 300 });
+  if (!native && S.heading == null) setTimeout(() => compassHelp(true), 1200);
+};
 function onHeading(h) {
   S.heading = h;
+  if (performance.now() - lastDial > 100) { lastDial = performance.now(); drawCompass(); }
   if (!S.fix || performance.now() - lastTurn < 120) return;
   lastTurn = performance.now(); turn();
   if (S.follow === 2 && !S.map.isEasing()) S.map.easeTo({ bearing: S.heading, duration: 110, easing: x => x });
@@ -981,7 +998,7 @@ async function registerSW() {
     return renderChecks();
   }
   S.booted = true;
-  render();
+  render(); drawCompass();
   if (native) { syncRoute(); pullRec(); }
   if (await kv.get('gps').catch(() => 0)) startGPS();
   await renderChecks();
