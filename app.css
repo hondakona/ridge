@@ -50,7 +50,7 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 .nums b small{font-size:12px;font-weight:600;margin-left:3px}
 .nums span{display:block;font-size:12px;line-height:1.25;color:var(--mute)}
 .ph{display:flex;align-items:center;gap:10px}
-#pInfo{flex:1;min-width:0;font-size:14px;font-weight:700;color:var(--me);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#pInfo{flex:1;min-width:0;font-size:14px;font-weight:700;color:#0b7a1c;text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #pInfo.look{color:var(--ink)}
 #grip{display:flex;align-items:center;gap:4px;min-height:44px;min-width:36px;justify-content:flex-end;padding:0;font-size:14px;font-weight:600;color:var(--mute);touch-action:none;cursor:ns-resize;user-select:none;-webkit-user-select:none}
 #grip svg{width:20px;height:20px}
@@ -69,7 +69,7 @@ svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-l
 #coord{display:block;font-size:14px;line-height:1.25;color:var(--mute);padding:0;font-variant-numeric:tabular-nums}
 .me{width:44px;height:44px}
 .me svg{width:44px;height:44px;stroke:none}
-.me.old{filter:grayscale(1);opacity:.7}
+.me.old{filter:grayscale(1) brightness(.6);opacity:.85}
 .maplibregl-ctrl-attrib{font-size:11px}
 dialog{width:min(100vw,560px);max-width:none;max-height:86dvh;margin:auto auto 0;border:0;border-radius:18px 18px 0 0;background:var(--paper);color:inherit;padding:0 18px calc(env(safe-area-inset-bottom) + 22px);overflow:auto;overscroll-behavior:contain}
 dialog::backdrop{background:#17241f77}

@@ -114,7 +114,7 @@ async function buildStyle() {
     { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11) } },
     { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } });
   s.layers.push(
-    { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#0b62d6', 'fill-opacity': .13 } },
+    { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1fd60a', 'fill-opacity': .18 } },
     { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#17241f', 'circle-stroke-width': 3 } },
     { id: 'x-wptn', type: 'symbol', source: 'wpts', minzoom: 12, layout: { 'text-field': ['get', 'name'], 'text-font': ['sans-serif'], 'text-size': 14, 'text-anchor': 'top', 'text-offset': [0, .7], 'text-optional': true }, paint: { 'text-color': '#17241f', 'text-halo-color': '#fff', 'text-halo-width': 2 } },
     { id: 'x-ab', type: 'circle', source: 'range', filter: ['==', '$type', 'Point'], paint: { 'circle-radius': 12, 'circle-color': '#0b62d6', 'circle-stroke-color': '#fff', 'circle-stroke-width': 3 } },
@@ -184,7 +184,7 @@ async function initMap() {
   S.map.on('error', e => console.error(e.error || e));
   const el = document.createElement('div');
   el.className = 'me';
-  el.innerHTML = '<svg viewBox="0 0 44 44"><path id="cone" d="M22 1 31 16H13z" fill="#0b62d6" stroke="#fff" stroke-width="2" stroke-linejoin="round"/><circle cx="22" cy="22" r="10" fill="#0b62d6" stroke="#fff" stroke-width="3.5"/></svg>';
+  el.innerHTML = '<svg viewBox="0 0 44 44"><path id="cone" d="M22 1 31 16H13z" fill="#39ff14" stroke="#17241f" stroke-width="2" stroke-linejoin="round"/><circle cx="22" cy="22" r="12.5" fill="#fff"/><circle cx="22" cy="22" r="10" fill="#39ff14" stroke="#17241f" stroke-width="2.5"/></svg>';
   me = new maplibregl.Marker({ element: el, rotationAlignment: 'map' });
   const pad = S.pad = () => {
     if (S.sizing) return;   // 拉動剖面時先不動地圖，放開再調整
@@ -769,17 +769,18 @@ function drawProfile(r) {
   g.beginPath(); line.forEach((p, i) => i ? g.lineTo(...p) : g.moveTo(...p)); g.strokeStyle = '#17241f'; g.lineWidth = 2; g.lineJoin = 'round'; g.stroke();
   g.textAlign = 'center';
   const mark = (d, col, name) => {
+    const lit = col === '#39ff14', edge = lit ? '#17241f' : col;   // 螢光綠底要配深色字和線
     const e = atDistance(r, d).ele, X = x(d), Y = y(e), s = `${name} ${Math.round(e)} m`;
     g.font = '700 14px -apple-system,"PingFang TC",sans-serif';
     const m = g.measureText(s).width / 2 + 8, c = Math.max(m, Math.min(w - m, X));
     if (name && !small) {
       g.fillStyle = col; g.beginPath(); g.roundRect(c - m, 0, m * 2, 21, 6); g.fill();
-      g.fillStyle = '#fff'; g.fillText(s, c, 15.5);
+      g.fillStyle = lit ? '#17241f' : '#fff'; g.fillText(s, c, 15.5);
     }
-    g.beginPath(); g.moveTo(X, small ? 0 : 21); g.lineTo(X, h - P.b); g.strokeStyle = col; g.lineWidth = 1.5; g.stroke();
-    g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = '#fff'; g.lineWidth = 2.5; g.stroke();
+    g.beginPath(); g.moveTo(X, small ? 0 : 21); g.lineTo(X, h - P.b); g.strokeStyle = edge; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.arc(X, Y, 5, 0, 7); g.fillStyle = col; g.fill(); g.strokeStyle = lit ? '#17241f' : '#fff'; g.lineWidth = 2; g.stroke();
   };
-  if (atIn != null) mark(atIn, '#0b62d6', S.inspect == null ? '目前位置' : '');
+  if (atIn != null) mark(atIn, '#39ff14', S.inspect == null ? '目前位置' : '');
   if (S.inspect != null) mark(S.inspect, '#17241f', '此處');
   if (S.pick?.length) mark(S.pick[0], '#0b62d6', 'A');
 }
