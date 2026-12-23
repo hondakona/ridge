@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints } from './geo.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
 const $ = id => document.getElementById(id);
@@ -245,7 +245,7 @@ function trackInfo(t) {
 }
 function renderTracks() {
   const box = $('trackList'); box.textContent = ''; $('pickHint').hidden = !S.tracks.length;
-  if (!S.tracks.length) box.innerHTML = '<p class="hint">還沒有軌跡。可以匯入從健行筆記、Hikingbook 等處下載的 GPX 檔。</p>';
+  if (!S.tracks.length) box.innerHTML = '<p class="hint">還沒有軌跡。可以加入內建的百岳路線，或匯入從健行筆記、Hikingbook 下載的 GPX。</p>';
   for (const t of S.tracks) {
     const d = document.createElement('div'); d.className = 'trk' + (t.id === S.active ? ' on' : '');
     const btn = (label, fn, cls) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; if (cls) b.className = cls; return b; };
@@ -274,6 +274,39 @@ function renderTracks() {
   }
 }
 
+/* ---------- 內建百岳路線 ---------- */
+let baiyue = null;
+async function renderRoutes() {
+  const box = $('routeList');
+  try { baiyue ??= await (await fetch('routes.json')).json(); } catch { box.textContent = '路線資料讀取失敗，請連網後重試'; return; }
+  const q = $('q').value.trim().replace(/台/g, '臺'), hit = s => s.replace(/台/g, '臺').includes(q);
+  box.textContent = '';
+  let group = '';
+  for (const r of baiyue.routes) {
+    const names = r.peaks.map(n => baiyue.peaks[n - 1][0]);
+    if (q && !hit(r.n) && !names.some(hit)) continue;
+    if (r.g !== group) { const h = document.createElement('h3'); h.textContent = group = r.g; box.append(h); }
+    const row = document.createElement('div'), txt = document.createElement('div'), n = document.createElement('strong'), i = document.createElement('small'), p = document.createElement('small'), b = document.createElement('button');
+    row.className = 'rt'; n.textContent = r.n;
+    i.textContent = `${r.km} km` + (r.hard >= .5 ? `，其中約 ${r.hard} km 路跡不明或標示封閉` : '') + (r.rough >= .5 ? `，約 ${r.rough} km 線條粗略，位置可能有誤差` : '') + (r.note ? `。${r.note}` : '');
+    p.textContent = '百岳：' + names.join('、');
+    const had = S.tracks.find(t => t.baiyue === r.n);
+    b.textContent = had ? '開啟' : '加入'; b.className = had ? 'has' : ''; b.setAttribute('aria-label', b.textContent + r.n);
+    b.onclick = async () => {
+      let t = S.tracks.find(t => t.baiyue === r.n);
+      if (!t) {
+        t = { id: crypto.randomUUID(), name: r.n, baiyue: r.n, demEle: true, segs: [routePoints(baiyue, r)], wpts: [], shown: true, added: Date.now() };
+        await tracks.put(t); S.tracks.unshift(t);
+      }
+      $('dlgBaiyue').close(); await activate(t.id, true);
+    };
+    txt.append(n, i, p); row.append(txt, b); box.append(row);
+  }
+  if (!box.children.length) box.innerHTML = '<p class="hint">找不到符合的路線。試試山名，例如「玉山」。</p>';
+}
+$('q').oninput = renderRoutes;
+$('btnBaiyue').onclick = () => { $('q').value = ''; renderRoutes(); show('dlgBaiyue'); };
+
 /* ---------- 匯入 ---------- */
 document.querySelectorAll('[data-import]').forEach(b => { b.onclick = () => $('file').click(); });
 $('file').onchange = async e => { const fs = [...e.target.files]; e.target.value = ''; await importFiles(fs); };
@@ -291,7 +324,7 @@ async function importFiles(files) {
       else last = await importGPX(await f.text(), f.name) ?? last;
     } catch (e) { console.error(e); if (first) { toast(`${f.name}：${e.message}`); first = false; } }
   }
-  if (last) { $('dlgTracks').close(); $('dlgOffline').close(); await activate(last, true); }
+  if (last) { $('dlgBaiyue').close(); $('dlgTracks').close(); $('dlgOffline').close(); await activate(last, true); }
 }
 async function importGPX(text, file) {
   if (!/<gpx[\s>]/i.test(text.slice(0, 5000))) throw new Error('不支援這種檔案。可以匯入 GPX、PMTiles 或魯地圖樣式 zip');
@@ -501,7 +534,7 @@ $('btnAwake').onclick = async () => {
 function render() {
   const t = current(), r = S.route, st = $('status');
   $('trackHint').hidden = !t;
-  $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '匯入 GPX 軌跡';
+  $('trackName').textContent = t ? t.name : S.tracks.length ? '選擇軌跡' : '選擇或匯入軌跡';
   $('nav').hidden = !r;
   const age = S.fix ? (Date.now() - S.fix.time) / 1000 : 0;
   const stale = S.watch != null && S.fix && age > STALE;

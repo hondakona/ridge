@@ -147,3 +147,24 @@ export function circle(lon, lat, m) {
   }
   return { type: 'Polygon', coordinates: [ring] };
 }
+
+// 內建百岳路線：每段是壓縮過的 [緯度, 經度, 高度] 差值
+export function decodeLeg(str) {
+  const out = [], a = [0, 0, 0];
+  for (let i = 0; i < str.length;) {
+    for (let k = 0; k < 3; k++) {
+      let r = 0, s = 0, b;
+      do { b = str.charCodeAt(i++) - 63; r |= (b & 31) << s; s += 5; } while (b >= 32);
+      a[k] += r & 1 ? ~(r >> 1) : r >> 1;
+    }
+    out.push([a[1] / 1e5, a[0] / 1e5, a[2]]);
+  }
+  return out;
+}
+export function routePoints(data, route) {
+  return route.legs.flatMap((n, i) => {
+    const p = decodeLeg(data.legs[Math.abs(n) - 1]);
+    if (n < 0) p.reverse();
+    return i ? p.slice(1) : p;
+  });
+}
