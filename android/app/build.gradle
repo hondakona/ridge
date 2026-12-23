@@ -1,0 +1,31 @@
+plugins { id 'com.android.application' }
+
+// 網頁程式直接取自專案根目錄，兩個版本共用同一份
+def web = tasks.register('copyWeb', Sync) {
+    from(rootProject.file('..')) {
+        include '*.html', '*.css', '*.js', '*.json', 'icons/**', 'style/**', 'vendor/**'
+        exclude 'sw.js'
+    }
+    into layout.buildDirectory.dir('web/www')
+}
+android {
+    namespace 'tw.ridge.map'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'tw.ridge.map'
+        minSdk 26
+        targetSdk 34
+        versionCode 10900
+        versionName '1.9.0'
+    }
+    buildFeatures { buildConfig true }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+    sourceSets.main.assets.srcDir layout.buildDirectory.dir('web')
+    lint { checkReleaseBuilds false }
+}
+tasks.named('preBuild') { dependsOn web }
+dependencies {
+    implementation 'androidx.webkit:webkit:1.12.1'
+    implementation 'androidx.core:core:1.13.1'
+    testImplementation 'junit:junit:4.13.2'
+}

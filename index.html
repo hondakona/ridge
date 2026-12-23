@@ -25,7 +25,10 @@
 </div>
 
 <div class="bottom">
+  <div class="fabs">
+  <button id="btnRec" aria-label="記錄軌跡" hidden><i></i><span id="recTime"></span></button>
   <button id="btnLocate" aria-label="定位"><svg viewBox="0 0 24 24"><path d="M21 3 3 10.500l7.500 3L13.500 21z"/></svg></button>
+  </div>
   <section id="sheet">
     <div class="bar"><p id="status" role="status"></p><button id="btnSheet" aria-expanded="true" aria-label="收起面板"><span>收起</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
     <div id="nav" hidden>
@@ -71,6 +74,19 @@
     <div id="b2List"></div>
     <details id="b2Miss"><summary>還沒有軌跡的百岳</summary><p class="hint" id="b2MissText"></p></details>
   </section>
+</dialog>
+
+<dialog id="dlgRec"><header><h2>記錄軌跡</h2><button data-close>完成</button></header>
+  <p id="recInfo"></p>
+  <button class="primary" id="recMain">開始記錄</button>
+  <button class="second" id="recStop">結束並儲存</button>
+  <h3>偏離警示</h3>
+  <label class="row">偏離選取的軌跡時發出聲音和震動<input type="checkbox" id="alarmOn"></label>
+  <label class="row">偏離多遠才警示<select id="alarmLimit"><option value="50">50 公尺</option><option value="100">100 公尺</option><option value="200">200 公尺</option></select></label>
+  <p class="hint" id="alarmHint"></p>
+  <button class="second" id="alarmTest">試聽警示音</button>
+  <div id="batteryBox" class="warn"><p>手機的省電功能可能會在螢幕關閉後停止記錄。請允許「稜線」不受電池最佳化限制。</p><button class="second" id="askBattery">前往允許</button></div>
+  <p class="hint">記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。</p>
 </dialog>
 
 <dialog id="dlgLayers"><header><h2>圖層</h2><button data-close>完成</button></header>

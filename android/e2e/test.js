@@ -1,0 +1,79 @@
+// 在 Android 模擬器上走一遍：真正的 GPS 模擬、關螢幕、強制關閉
+const { _android } = require('playwright');
+const { execSync } = require('child_process');
+const sh = c => execSync(c, { encoding: 'utf8', timeout: 60000 }).trim();
+const adb = c => sh('adb ' + c), zz = ms => new Promise(r => setTimeout(r, ms));
+const PKG = 'tw.ridge.map';
+let bad = 0;
+const ok = (n, c, x = '') => { if (!c) bad++; console.log(c ? 'PASS' : 'FAIL', n, typeof x === 'string' ? x : JSON.stringify(x)); };
+const shot = n => { try { execSync(`adb exec-out screencap -p > out/${n}.png`, { shell: '/bin/bash' }); } catch {} };
+const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] || 3000).toFixed(0)}`);
+(async () => {
+  adb('install -r android/app/build/outputs/apk/debug/app-debug.apk');
+  for (const p of ['ACCESS_FINE_LOCATION', 'ACCESS_COARSE_LOCATION', 'POST_NOTIFICATIONS']) adb(`shell pm grant ${PKG} android.permission.${p}`);
+  adb('shell settings put secure location_mode 3');
+  const [dev] = await _android.devices(); dev.setDefaultTimeout(60000);
+  const open = async () => {
+    adb(`shell am start -n ${PKG}/.MainActivity`);
+    const pg = await (await dev.webView({ pkg: PKG })).page();
+    pg.setDefaultTimeout(60000);
+    pg.on('pageerror', e => console.log('PAGEERR', e.message)); pg.on('dialog', d => d.accept());
+    await pg.waitForFunction('window.ridge&&ridge.booted'); await zz(2500); return pg;
+  };
+  let pg = await open();
+  console.log('webview', await pg.evaluate('navigator.userAgent'));
+  shot('a1'); ok('路線已預存', await pg.evaluate("ridge.tracks.filter(t=>t.baiyue).length") === 42);
+  const tapText = (sel) => pg.evaluate(s => document.querySelector(s).click(), sel);
+  // 真正的高程檔與魯地圖
+  for (const [btn, kind, t] of [['#dlDem', 'dem', 240], ['#dlMap', 'map', 700]]) {
+    await tapText('#btnOffline'); await zz(300); await tapText(btn);
+    const t0 = Date.now(); let last = '';
+    while (Date.now() - t0 < t * 1000) { await zz(3000); if (await pg.evaluate(k => !!ridge.pm[k], kind)) break; const m = await pg.evaluate("document.querySelector('#toast').hidden?'':document.querySelector('#toast').textContent"); if (m && m !== last) { console.log('toast', m); last = m; if (/失敗|無法|不完整|不足|不是/.test(m)) break; } }
+    ok('下載 ' + kind, await pg.evaluate(k => !!ridge.pm[k], kind), { sec: Math.round((Date.now() - t0) / 1000), f: await pg.evaluate(k => ridge.files[k], kind) });
+    await zz(1500); if (kind === 'map') shot('a2');
+    await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  }
+  const pick = n => pg.evaluate(n => { document.querySelector('#btnTracks').click(); document.querySelector('#tabs [data-t=b1]').click(); [...document.querySelectorAll('#routeList .trk')].find(x => x.querySelector('strong').textContent === n).querySelector('strong').click(); }, n);
+  await pick('雪山主東'); await zz(6000); shot('a3');
+  const R = await pg.evaluate('({p:ridge.route.pts,c:ridge.route.cum})');
+  ok('地圖有圖徵', await pg.evaluate("ridge.map.queryRenderedFeatures().length") > 100, String(await pg.evaluate("ridge.map.queryRenderedFeatures().length")));
+  ok('沒有圖層錯誤', await pg.evaluate("(()=>{const h=new Set(ridge.meta.map.vector_layers.map(l=>l.id));return ['contour','ele_point','transportation','hiking_route'].every(x=>h.has(x))})()"), await pg.evaluate("JSON.stringify({v:ridge.meta.map.version,s:ridge.meta.map['taiwan-topo:schema']})"));
+  const e = await pg.evaluate('ridge.pm.map&&ridge.route.max'); console.log('max ele', e);
+  // 沿路線每約 12 公尺一點
+  const at = d => { let i = R.c.findIndex(x => x > d); const t = (d - R.c[i - 1]) / (R.c[i] - R.c[i - 1]); return R.p[i].slice(0, 3).map((v, k) => R.p[i - 1][k] + (v - R.p[i - 1][k]) * t); };
+  let D = 3000; geo(at(D));
+  await tapText('#btnLocate');
+  for (let i = 0; i < 12 && !(await pg.evaluate('!!ridge.fix')); i++) { geo(at(D)); await zz(2000); }
+  ok('定位', await pg.evaluate('!!ridge.fix'), await pg.evaluate('ridge.fix'));
+  await zz(3000); shot('a4');
+  await tapText('#btnRec'); await zz(500); shot('a5'); await tapText('#recMain'); await zz(1500);
+  await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  const st = () => pg.evaluate('JSON.parse(RidgeNative.recState())');
+  const walk = async (n, side = 0) => { for (let i = 0; i < n; i++) { D += 14; const p = at(D); geo([p[0], p[1] + side, p[2]]); await zz(2300); } };
+  await walk(12); await zz(1500);
+  let a = await st(); ok('螢幕開著記錄', a.state === 'on' && a.n >= 8, a); shot('a6');
+  // 關螢幕
+  adb('shell input keyevent 223'); await zz(1500); ok('螢幕已關', /mWakefulness=(Asleep|Dozing)/.test(adb('shell dumpsys power')));
+  await walk(25);
+  const off = JSON.parse(adb(`shell run-as ${PKG} wc -l files/rec.csv`).match(/\d+/)[0]);
+  ok('關螢幕持續記錄', off - a.n >= 18, { before: a.n, after: off });
+  await walk(8, .0011);
+  adb('shell input keyevent 224'); adb('shell wm dismiss-keyguard'); await zz(3000);
+  let b = await st(); ok('關螢幕時偏離有警示', b.alarms >= 1, b); shot('a7');
+  console.log(adb('shell dumpsys notification --noredact').split('\n').filter(l => /android\.(title|text)=/.test(l)).slice(0, 4).join('|'));
+  await walk(6); b = await st();
+  // 模擬系統強制關閉
+  adb(`shell run-as ${PKG} kill -9 $(adb shell pidof ${PKG})`); await zz(4000);
+  pg = await open(); let c = await st(); ok('強制關閉後點還在', c.n >= b.n - 1 && c.n > 30, { before: b.n, after: c }); shot('a8');
+  if (c.state !== 'on') { await tapText('#btnRec'); await zz(400); await tapText('#recMain'); await zz(1500); }
+  await walk(6); c = await st(); ok('可以接續', c.state === 'on', c);
+  await tapText('#btnRec'); await zz(300); await tapText('#recStop'); await zz(3000);
+  const t = await pg.evaluate("(()=>{const t=ridge.tracks[0];return {n:t.name,s:t.segs.map(s=>s.length),p:t.segs[0][0],b:!!t.baiyue}})()");
+  ok('存成軌跡', /^記錄/.test(t.n) && t.p.length === 4, t); ok('原始檔已清', (await st()).state === 'idle');
+  ok('服務已停止', !/ServiceRecord/.test(adb(`shell dumpsys activity services ${PKG}`)));
+  await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  // 離線冷啟動
+  adb('shell cmd connectivity airplane-mode enable'); adb(`shell am force-stop ${PKG}`); await zz(2000);
+  pg = await open(); await zz(5000); ok('飛航模式重開', await pg.evaluate("!!ridge.pm.map&&!!ridge.pm.dem&&ridge.map.queryRenderedFeatures().length>50&&/^記錄/.test(ridge.tracks[0].name)")); shot('a9');
+  console.log(bad ? `有 ${bad} 項失敗` : '全部通過'); process.exit(0);
+})().catch(e => { console.log('CRASH', e.stack); shot('crash'); process.exit(1); });

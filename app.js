@@ -1,6 +1,7 @@
 import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist } from './geo.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
+const native = window.RidgeNative || null;   // Android 版才有
 const $ = id => document.getElementById(id);
 const FC = features => ({ type: 'FeatureCollection', features });
 const RUDY = 'https://rudymap.tw/v1/';
@@ -12,7 +13,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true, spot: null,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true, spot: null, rec: null, recPts: [],
 };
 
 /* ---------- 小工具 ---------- */
@@ -100,7 +101,7 @@ async function buildStyle() {
   s.sprite = S.pack?.styles[S.theme] ? 'ridgepack://pack/' + dir(S.theme) : new URL('style/' + dir(S.theme), location.href).href;
   Object.assign(src, {
     others: { type: 'geojson', data: othersData() }, active: { type: 'geojson', data: activeData() },
-    wpts: { type: 'geojson', data: wptData() }, range: { type: 'geojson', data: rangeData() }, acc: { type: 'geojson', data: accData() }, cursor: { type: 'geojson', data: cursorData() },
+    wpts: { type: 'geojson', data: wptData() }, range: { type: 'geojson', data: rangeData() }, rec: { type: 'geojson', data: recData() }, acc: { type: 'geojson', data: accData() }, cursor: { type: 'geojson', data: cursorData() },
   });
   const round = { 'line-join': 'round', 'line-cap': 'round' };
   const w = (a, b) => ['interpolate', ['linear'], ['zoom'], 9, a, 16, b];
@@ -112,7 +113,9 @@ async function buildStyle() {
     { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#e4ff00', 'line-width': w(1.5, 3) } },
     { id: 'x-range', type: 'line', source: 'range', filter: ['==', '$type', 'LineString'], layout: round, paint: { 'line-color': '#0b62d6', 'line-width': w(12, 19), 'line-opacity': .8 } },
     { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11) } },
-    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } });
+    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } },
+    { id: 'x-recc', type: 'line', source: 'rec', layout: round, paint: { 'line-color': '#fff', 'line-width': w(4.5, 7) } },
+    { id: 'x-rec', type: 'line', source: 'rec', layout: round, paint: { 'line-color': '#e0261b', 'line-width': w(2.5, 4) } });
   s.layers.push(
     { id: 'x-acc', type: 'fill', source: 'acc', paint: { 'fill-color': '#1fd60a', 'fill-opacity': .18 } },
     { id: 'x-wpt', type: 'circle', source: 'wpts', minzoom: 10, paint: { 'circle-radius': 5.5, 'circle-color': '#fff', 'circle-stroke-color': '#17241f', 'circle-stroke-width': 3 } },
@@ -153,6 +156,13 @@ const cursorData = () => {
   const a = atDistance(S.route, S.inspect);
   return FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }]);
 };
+// 正在記錄的軌跡，依段落分開
+function recSegs() {
+  const out = [];
+  S.recPts.forEach((p, i) => { if (!i || p[4] !== S.recPts[i - 1][4]) out.push([]); out.at(-1).push(p.slice(0, 4)); });
+  return out;
+}
+const recData = () => { const s = recSegs().filter(s => s.length > 1); return FC(s.length ? [line(s)] : []); };
 // 選取的兩點與中間路段
 const rangeData = () => {
   const r = S.route, ab = S.range || S.pick;
@@ -206,7 +216,7 @@ async function activate(id, fit) {
   S.route = t?.segs.length ? buildRoute(t) : null;
   if (t && !t.shown && !t.baiyue && !t.cat) { t.shown = true; await tracks.put(t); }
   await kv.set('active', id);
-  match(); redrawTracks(); render();
+  syncRoute(); match(); redrawTracks(); render();
   if (fit && t) fitTrack(t);
 }
 function fitTrack(t) {
@@ -275,6 +285,7 @@ function trackRow(t, info) {
   if (!t.baiyue && !on) acts.append(btn(t.cat === 'b2' ? '移到我的軌跡' : '移到百岳2', async () => {
     t.cat = t.cat === 'b2' ? null : 'b2'; if (t.cat) t.peaks ??= peaksOn(t); await tracks.put(t); renderTracks();
   }));
+  if (!t.baiyue && t.segs.length) acts.append(btn('匯出 GPX', () => exportGPX(t)));
   if (!t.baiyue) acts.append(btn('刪除', async () => {
     if (!confirm(`刪除「${t.name}」？`)) return;
     await tracks.del(t.id); S.tracks = S.tracks.filter(x => x !== t);
@@ -456,7 +467,7 @@ $('wipe').onclick = async () => {
 };
 
 async function renderChecks() {
-  const sw = !!(await navigator.serviceWorker?.getRegistration())?.active;
+  const sw = !!native || !!(await navigator.serviceWorker?.getRegistration())?.active;
   const kept = await navigator.storage?.persisted?.().catch(() => false);
   const rows = [
     [sw ? 'ok' : '', '程式可離線開啟', sw ? '' : '需要用 HTTPS 網址開啟一次，並等候幾秒'],
@@ -496,6 +507,7 @@ async function renderLayers() {
 
 /* ---------- 定位與導航 ---------- */
 function startGPS() {
+  if (native) { S.watch = 1; native.startLocation(); return; }
   if (!navigator.geolocation) return toast('這支手機不支援定位');
   if (S.watch != null) navigator.geolocation.clearWatch(S.watch);
   S.watch = navigator.geolocation.watchPosition(p => {
@@ -539,18 +551,22 @@ function setFollow(n) {
 }
 let compass = false, lastTurn = 0;
 async function startCompass() {
+  if (native) return;
   if (compass) return;
   try { if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') return; } catch { return; }
   compass = true;
   const on = e => {
     let h = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null);
     if (h == null) return;
-    S.heading = (h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360;
-    if (!S.fix || performance.now() - lastTurn < 120) return;
-    lastTurn = performance.now(); turn();
-    if (S.follow === 2 && !S.map.isEasing()) S.map.easeTo({ bearing: S.heading, duration: 110, easing: x => x });
+    onHeading((h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360);
   };
   addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', on);
+}
+function onHeading(h) {
+  S.heading = h;
+  if (!S.fix || performance.now() - lastTurn < 120) return;
+  lastTurn = performance.now(); turn();
+  if (S.follow === 2 && !S.map.isEasing()) S.map.easeTo({ bearing: S.heading, duration: 110, easing: x => x });
 }
 $('btnLocate').onclick = async () => {
   startCompass();                       // iOS 規定要在點擊當下要求羅盤權限
@@ -569,14 +585,91 @@ document.addEventListener('visibilitychange', () => {
 
 let awake = false, lockObj = null;
 async function lockScreen() {
+  if (native) { native.keepOn(true); return true; }
   try { lockObj = await navigator.wakeLock.request('screen'); return true; } catch { return false; }
 }
 $('btnAwake').onclick = async () => {
-  if (awake) { awake = false; lockObj?.release(); lockObj = null; toast('螢幕會照常自動關閉'); }
-  else if (navigator.wakeLock && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
-  else toast('無法保持螢幕開啟。需要 iOS 18.4 以上，並關閉低耗電模式');
+  if (awake) { awake = false; native?.keepOn(false); lockObj?.release(); lockObj = null; toast('螢幕會照常自動關閉'); }
+  else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
+  else toast('無法保持螢幕開啟。iPhone 需要 iOS 18.4 以上，並關閉低耗電模式');
   $('btnAwake').setAttribute('aria-pressed', awake);
 };
+
+/* ---------- 匯出 GPX ---------- */
+const xml = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
+function toGPX(t) {
+  const pt = p => `<trkpt lat="${p[1]}" lon="${p[0]}">${p[2] == null ? '' : `<ele>${p[2]}</ele>`}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ridge" xmlns="http://www.topografix.com/GPX/1/1">\n` +
+    t.wpts.map(w => `<wpt lat="${w.lat}" lon="${w.lon}">${w.ele == null ? '' : `<ele>${w.ele}</ele>`}<name>${xml(w.name)}</name></wpt>\n`).join('') +
+    `<trk><name>${xml(t.name)}</name>\n${t.segs.map(s => `<trkseg>\n${s.map(pt).join('\n')}\n</trkseg>`).join('\n')}\n</trk></gpx>\n`;
+}
+async function exportGPX(t) {
+  const name = t.name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.gpx', text = toGPX(t);
+  if (native) return native.saveFile(name, text);
+  const f = new File([text], name, { type: 'application/gpx+xml' });
+  if (ios && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
+}
+
+/* ---------- Android：背景記錄與偏離警示 ---------- */
+// 把選取的軌跡交給背景服務，螢幕關閉時由它比對
+function syncRoute() { native?.setRoute(JSON.stringify((current()?.segs || []).map(s => s.flatMap(p => [p[0], p[1]])))); }
+let ending = false;
+async function pullRec() {
+  S.rec = JSON.parse(native.recState());
+  if (S.rec.n < S.recPts.length) S.recPts = [];
+  if (S.rec.n > S.recPts.length) S.recPts.push(...JSON.parse(native.recPoints(S.recPts.length)));
+  if (ending && S.rec.state !== 'on') { ending = false; await saveRec(); }
+  setData('rec', recData()); renderRec();
+}
+async function saveRec() {
+  const segs = recSegs().filter(s => s.length > 1), d = new Date(S.rec.start), two = n => String(n).padStart(2, '0');
+  if (segs.length) {
+    const t = { id: crypto.randomUUID(), name: `記錄 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`, segs, wpts: [], shown: true, added: Date.now(), cat: null };
+    await tracks.put(t); S.tracks.unshift(t); redrawTracks();
+    toast('已存到「我的軌跡」', '查看', () => { $('toast').hidden = true; $('dlgRec').close(); activate(t.id, true); });
+  } else toast('移動距離太短，沒有存下軌跡');
+  native.recDone(); S.rec = JSON.parse(native.recState()); S.recPts = [];
+}
+function renderRec() {
+  const r = S.rec; if (!native || !r) return;
+  const on = r.state === 'on', idle = r.state === 'idle', b = $('btnRec');
+  b.hidden = false; b.className = on ? 'on' : idle ? '' : 'wait'; $('recTime').textContent = idle ? '' : clock(r.elapsed / 3.6e6);
+  $('recInfo').textContent = idle ? '' : `${on ? '記錄中' : r.alive ? '已暫停' : '上次的記錄中斷了，已保留到中斷前'}：${km(r.dist).join(' ')}，${clock(r.elapsed / 3.6e6)}`;
+  $('recMain').textContent = idle ? '開始記錄' : on ? '暫停' : '繼續記錄'; $('recStop').hidden = idle;
+  $('alarmOn').checked = r.alarm; $('alarmLimit').value = r.limit;
+  $('alarmHint').textContent = !current()?.segs.length ? '還沒有選擇軌跡。先選一條軌跡，記錄時才會比對偏離。' : r.muted ? '手機的鬧鐘音量是 0，會聽不到警示音。請先把鬧鐘音量調高。' : `記錄時會比對「${current().name}」。警示音使用鬧鐘音量，靜音模式也會響。`;
+  $('batteryBox').hidden = native.batteryOk();
+}
+if (native) {
+  $('btnRec').onclick = () => { pullRec(); show('dlgRec'); };
+  $('recMain').onclick = () => {
+    const s = S.rec.state;
+    if (s === 'on') native.recPause(); else if (s === 'idle') { S.recPts = []; native.recStart(); S.watch = 1; setFollow(1); } else native.recResume();
+  };
+  $('recStop').onclick = () => { if (confirm('結束並儲存這次的記錄？')) { ending = true; S.rec.state === 'on' || S.rec.alive ? native.recStop() : pullRec(); } };
+  $('alarmOn').onchange = $('alarmLimit').onchange = () => { native.setAlarm($('alarmOn').checked, +$('alarmLimit').value); pullRec(); };
+  $('alarmTest').onclick = () => native.testAlarm();
+  $('askBattery').onclick = () => native.askBattery();
+  setInterval(() => { if (S.rec?.state === 'on') pullRec(); }, 10000);
+  window.__ridge = {
+    fix(c) {
+      S.fix = { lon: c.lon, lat: c.lat, acc: c.acc, ele: c.ele, time: Date.now(), course: c.speed > .8 ? c.course : null };
+      S.gpsErr = ''; if (!S.map) return;
+      match(); draw(); render();
+    },
+    err(code) {
+      S.gpsErr = code === 1 ? '沒有定位權限。請到手機「設定 → 應用程式 → 稜線 → 權限」允許精確位置' : code === 4 ? '手機的定位功能已關閉，請先開啟' : '目前無法定位';
+      if (code === 1) { S.watch = null; setFollow(0); }
+      render();
+    },
+    heading: onHeading,
+    rec() { if (S.booted) pullRec(); },
+    saved(ok) { toast(ok ? '已匯出 GPX' : '匯出失敗，請換一個位置再試'); },
+    // 返回鍵：先關掉開著的視窗
+    back() { const d = document.querySelector('dialog[open]'); if (d) d.close(); return !!d; },
+  };
+}
 
 /* ---------- 點選軌跡 ---------- */
 // 點地圖上的軌跡：剖面圖標出對應點；選兩點時則當作端點
@@ -836,7 +929,7 @@ $('btnTracks').onclick = () => { $('q').value = ''; renderTracks(); showTab(tabO
 $('btnLayers').onclick = () => { renderLayers(); show('dlgLayers'); };
 $('btnOffline').onclick = () => { renderChecks(); show('dlgOffline'); };
 async function registerSW() {
-  if (!('serviceWorker' in navigator)) return;
+  if (native || !('serviceWorker' in navigator)) return;
   try {
     const reg = await navigator.serviceWorker.register('sw.js');
     const offer = w => toast('有新版程式', '更新', () => { w.postMessage('update'); navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true }); });
@@ -877,6 +970,7 @@ async function registerSW() {
   }
   S.booted = true;
   render();
+  if (native) { syncRoute(); pullRec(); }
   if (await kv.get('gps').catch(() => 0)) startGPS();
   await renderChecks();
 })();

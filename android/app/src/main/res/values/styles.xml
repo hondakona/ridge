@@ -1,0 +1,12 @@
+<resources>
+    <style name="App" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:statusBarColor">#f3f1e7</item>
+        <item name="android:navigationBarColor">#f3f1e7</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27" xmlns:tools="http://schemas.android.com/tools">true</item>
+        <item name="android:windowBackground">@color/paper</item>
+        <item name="android:colorAccent">#1f3d34</item>
+    </style>
+    <color name="paper">#f3f1e7</color>
+    <color name="pine">#1f3d34</color>
+</resources>
