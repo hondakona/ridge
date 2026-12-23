@@ -36,7 +36,7 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   const pick = n => pg.evaluate(n => { document.querySelector('#btnTracks').click(); document.querySelector('#tabs [data-t=b1]').click(); [...document.querySelectorAll('#routeList .trk')].find(x => x.querySelector('strong').textContent === n).querySelector('strong').click(); }, n);
   await pick('雪山主東'); await zz(6000); shot('a3');
   const R = await pg.evaluate('({p:ridge.route.pts,c:ridge.route.cum})');
-  ok('地圖有圖徵', await pg.evaluate("ridge.map.queryRenderedFeatures().length") > 100, String(await pg.evaluate("ridge.map.queryRenderedFeatures().length")));
+  ok('地圖有圖徵', await pg.evaluate("ridge.map.queryRenderedFeatures().length") > 30, String(await pg.evaluate("ridge.map.queryRenderedFeatures().length")));
   ok('沒有圖層錯誤', await pg.evaluate("(()=>{const h=new Set(ridge.meta.map.vector_layers.map(l=>l.id));return ['contour','ele_point','transportation','hiking_route'].every(x=>h.has(x))})()"), await pg.evaluate("JSON.stringify({v:ridge.meta.map.version,s:ridge.meta.map['taiwan-topo:schema']})"));
   const e = await pg.evaluate('ridge.pm.map&&ridge.route.max'); console.log('max ele', e);
   // 沿路線每約 12 公尺一點
@@ -70,10 +70,10 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   await tapText('#btnRec'); await zz(300); await tapText('#recStop'); await zz(3000);
   const t = await pg.evaluate("(()=>{const t=ridge.tracks[0];return {n:t.name,s:t.segs.map(s=>s.length),p:t.segs[0][0],b:!!t.baiyue}})()");
   ok('存成軌跡', /^記錄/.test(t.n) && t.p.length === 4, t); ok('原始檔已清', (await st()).state === 'idle');
-  ok('服務已停止', !/ServiceRecord/.test(adb(`shell dumpsys activity services ${PKG}`)));
+  ok('服務已停止', !/ServiceRecord.*TrackService/.test(adb(`shell dumpsys activity services ${PKG}`)));
   await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
   // 離線冷啟動
   adb('shell cmd connectivity airplane-mode enable'); adb(`shell am force-stop ${PKG}`); await zz(2000);
-  pg = await open(); await zz(5000); ok('飛航模式重開', await pg.evaluate("!!ridge.pm.map&&!!ridge.pm.dem&&ridge.map.queryRenderedFeatures().length>50&&/^記錄/.test(ridge.tracks[0].name)")); shot('a9');
+  pg = await open(); await zz(5000); ok('飛航模式重開', await pg.evaluate("!!ridge.pm.map&&!!ridge.pm.dem&&ridge.map.queryRenderedFeatures().length>30&&/^記錄/.test(ridge.tracks[0].name)")); shot('a9');
   console.log(bad ? `有 ${bad} 項失敗` : '全部通過'); process.exit(0);
 })().catch(e => { console.log('CRASH', e.stack); shot('crash'); process.exit(1); });

@@ -189,6 +189,8 @@ async function initMap() {
   S.map.touchZoomRotate.enableRotation();
   S.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110 }), 'bottom-left');
   S.map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: '<a href="https://rudymap.tw">魯地圖</a>' }), 'bottom-left');
+  // 版權標示先完整顯示幾秒，再收成小圖示，免得擋到地圖和按鈕
+  setTimeout(() => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show'), 5000);
   S.map.on('dragstart', () => setFollow(0));
   S.map.on('click', tapMap);
   S.map.on('moveend', () => { const c = S.map.getCenter(); kv.set('view', { center: [c.lng, c.lat], zoom: S.map.getZoom() }).catch(() => {}); });
@@ -484,8 +486,8 @@ async function renderChecks() {
   S.ready = sw && !!S.pm.map;
   $('dot').className = S.ready ? 'ok' : '';
   $('wipe').hidden = !Object.keys(S.files).length;
-  $('dlMap').textContent = S.pm.map ? '更新魯地圖（約 315 MB）' : '下載魯地圖（約 315 MB）';
-  $('dlDem').textContent = S.pm.dem ? '更新高程檔（約 53 MB）' : '下載高程檔（約 53 MB）';
+  $('dlMap').textContent = S.pm.map ? '更新魯地圖（約 331 MB）' : '下載魯地圖（約 331 MB）';
+  $('dlDem').textContent = S.pm.dem ? '更新高程檔（約 56 MB）' : '下載高程檔（約 56 MB）';
   $('iosWarn').hidden = !(ios && !installed);
   render();
 }
