@@ -12,7 +12,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
-  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true,
+  tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true, spot: null,
 };
 
 /* ---------- 小工具 ---------- */
@@ -148,6 +148,7 @@ function activeData() {
 const wptData = () => FC(S.tracks.filter(t => t.shown || t.id === S.active).flatMap(t => t.wpts.map(w => ({ type: 'Feature', properties: { name: w.name }, geometry: { type: 'Point', coordinates: [w.lon, w.lat] } }))));
 const accData = () => FC(S.fix && S.fix.acc > 12 ? [{ type: 'Feature', properties: {}, geometry: circle(S.fix.lon, S.fix.lat, S.fix.acc) }] : []);
 const cursorData = () => {
+  if (S.spot) return FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [S.spot.lon, S.spot.lat] } }]);
   if (S.inspect == null || !S.route) return FC([]);
   const a = atDistance(S.route, S.inspect);
   return FC([{ type: 'Feature', properties: {}, geometry: { type: 'Point', coordinates: [a.lon, a.lat] } }]);
@@ -200,7 +201,7 @@ const restyle = async () => S.map.setStyle(await buildStyle());
 
 /* ---------- 軌跡 ---------- */
 async function activate(id, fit) {
-  S.active = id; S.at = null; S.inspect = null; S.range = null; S.pick = null;
+  S.active = id; S.at = null; S.inspect = null; S.range = null; S.pick = null; S.spot = null;
   const t = current();
   S.route = t?.segs.length ? buildRoute(t) : null;
   if (t && !t.shown && !t.baiyue && !t.cat) { t.shown = true; await tracks.put(t); }
@@ -581,16 +582,16 @@ $('btnAwake').onclick = async () => {
 // 點地圖上的軌跡：剖面圖標出對應點；選兩點時則當作端點
 let inspectOff;
 function tapMap(e) {
-  const r = S.route; if (!r) return;
-  const pos = [e.lngLat.lng, e.lngLat.lat], ps = passesAt(r, pos), hit = ps.length && (() => {
+  const r = S.route, pos = [e.lngLat.lng, e.lngLat.lat], ps = r ? passesAt(r, pos) : [], hit = ps.length && (() => {
     const a = atDistance(r, ps[0].at), q = S.map.project([a.lon, a.lat]);
     return Math.hypot(q.x - e.point.x, q.y - e.point.y) < 26;
   })();
   if (!hit) {
     if (S.pick) toast('請點在黃色軌跡上');
-    else if (S.inspect != null) { S.inspect = null; setData('cursor', cursorData()); render(); }
+    else showSpot(...pos);
     return;
   }
+  S.spot = null;
   if (S.pick) return addPick(ps.map(p => p.at));
   clearTimeout(inspectOff);
   const ok = S.range ? ps.filter(p => p.at >= S.range[0] - 1 && p.at <= S.range[1] + 1) : ps;
@@ -600,6 +601,33 @@ function tapMap(e) {
   S.inspect = ok[(i + 1) % ok.length].at;
   if (ok.length > 1) toast(`這裡會經過 ${ok.length} 次，目前是第 ${(i + 1) % ok.length + 1} 次。再點一次可切換`);
   setFollow(0); setData('cursor', cursorData()); render();
+}
+// 點在軌跡以外：從高程檔查那一點的海拔
+async function showSpot(lon, lat) {
+  clearTimeout(inspectOff);
+  const spot = { lon, lat, ele: undefined };
+  S.spot = spot; S.inspect = null; setData('cursor', cursorData()); render();
+  if (!S.pm.dem) return;
+  let e = null;
+  try { e = await demEle(lon, lat); } catch (err) { console.error(err); }
+  if (S.spot === spot) { spot.ele = e; render(); }
+}
+$('spotX').onclick = () => { S.spot = null; setData('cursor', cursorData()); render(); };
+$('spotText').onclick = async () => {
+  if (!S.spot) return;
+  if (!S.pm.dem) return $('btnOffline').click();
+  const s = `${S.spot.lat.toFixed(6)}, ${S.spot.lon.toFixed(6)}`;
+  try { await navigator.clipboard.writeText(s); toast('已複製點選處座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
+};
+function renderSpot() {
+  const p = S.spot, box = $('spotText'); $('spot').hidden = !p;
+  if (!p) return;
+  box.textContent = '';
+  if (!S.pm.dem) { box.textContent = '要顯示這裡的高度，請先下載高程檔（按這裡）'; return; }
+  const b = document.createElement('b');
+  b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
+  const away = S.fix ? `，離我 ${km(dist([S.fix.lon, S.fix.lat], [p.lon, p.lat])).join(' ')}（直線）` : '';
+  box.append('點選處 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
 }
 function addPick(ats) {
   if (!S.pick.length) S.pick = [ats[0]];
@@ -613,6 +641,7 @@ function addPick(ats) {
 }
 $('btnPick').onclick = () => {
   clearTimeout(inspectOff);
+  S.spot = null;
   if (S.range || S.pick) { S.range = null; S.pick = null; } else { S.pick = []; setFollow(0); }
   S.inspect = null; setData('cursor', cursorData()); setData('range', rangeData()); render();
 };
@@ -630,6 +659,7 @@ function between(r, a, b) {
 
 /* ---------- 下方面板 ---------- */
 function render() {
+  renderSpot();
   const t = current(), r = S.route, st = $('status');
   $('btnSheet').hidden = !r && !S.fix;
   const closed = !S.open && !$('btnSheet').hidden;
@@ -659,7 +689,7 @@ function render() {
   if (st.textContent !== msg) st.textContent = msg;
   st.className = bad ? stale ? 'bad stale' : 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
-  if (S.fix) { $('coord').hidden = false; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
+  if (S.fix) { $('coord').hidden = false; $('coord').textContent = `我的位置 ${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
   if (!r || closed) return;
   const look = S.inspect != null ? atDistance(r, S.inspect) : null, end = r.up.at(-1);
   const noE = r.max == null;
@@ -791,7 +821,7 @@ function drawProfile(r) {
     const [d0, d1] = S.range || [0, S.route.length];
     S.inspect = d0 + Math.max(0, Math.min(1, k)) * (d1 - d0); setData('cursor', cursorData()); render();
   };
-  c.onpointerdown = e => { clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
+  c.onpointerdown = e => { S.spot = null; clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
   c.onpointermove = e => { if (e.buttons) move(e); };
   // 放開後停留幾秒再回到目前位置的數字
   c.onpointerup = () => { if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
