@@ -539,10 +539,10 @@ function draw() {
   if (!S.fix) return;
   me.setLngLat([S.fix.lon, S.fix.lat]); if (!me._on) { me.addTo(S.map); me._on = true; }
   setData('acc', accData()); setData('active', activeData()); turn();
-  if (S.follow) S.map.easeTo({ center: [S.fix.lon, S.fix.lat], zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && S.heading != null ? S.heading : S.map.getBearing(), duration: 500 });
+  if (S.follow) S.map.easeTo({ center: [S.fix.lon, S.fix.lat], zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && facing() != null ? facing() : S.map.getBearing(), duration: 500 });
 }
 function turn() {
-  const h = S.heading ?? S.fix?.course;
+  const h = facing();
   me.getElement().querySelector('#cone').style.display = h == null ? 'none' : '';
   if (h != null) me.setRotation(h);
 }
@@ -551,18 +551,28 @@ function setFollow(n) {
   $('btnLocate').className = n === 2 ? 'on turn' : n ? 'on' : '';
   if (n === 1 && S.map?.getBearing()) S.map.easeTo({ bearing: 0, duration: 300 });
 }
-let compass = false, lastTurn = 0;
+let compass = '', lastTurn = 0;   // compass：'' 還沒問、ask、on、denied、none
 async function startCompass() {
-  if (native) return;
-  if (compass) return;
-  try { if (DeviceOrientationEvent.requestPermission && await DeviceOrientationEvent.requestPermission() !== 'granted') return; } catch { return; }
-  compass = true;
+  if (native || compass === 'ask' || compass === 'on') return;
+  const D = window.DeviceOrientationEvent;
+  if (!D) { compass = 'none'; return; }
+  compass = 'ask';
+  try { if (D.requestPermission && await D.requestPermission() !== 'granted') { compass = 'denied'; return; } } catch { compass = 'denied'; return; }
+  compass = 'on';
+  // 各家瀏覽器把羅盤放在不同事件裡，兩種都聽
   const on = e => {
-    let h = e.webkitCompassHeading ?? (e.absolute && e.alpha != null ? 360 - e.alpha : null);
-    if (h == null) return;
-    onHeading((h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360);
+    const w = e.webkitCompassHeading, h = w != null && w >= 0 ? w : e.absolute && e.alpha != null ? 360 - e.alpha : null;
+    if (h != null) onHeading((h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360);
   };
-  addEventListener('ondeviceorientationabsolute' in window ? 'deviceorientationabsolute' : 'deviceorientation', on);
+  addEventListener('deviceorientationabsolute', on); addEventListener('deviceorientation', on);
+}
+// 地圖要轉向哪裡：有羅盤用羅盤，沒有就用走路的方向
+const facing = () => S.heading ?? S.fix?.course ?? null;
+function compassHelp() {
+  if (S.follow !== 2 || S.heading != null) return;
+  const why = compass === 'denied' ? '沒有取得「動作與方向」權限' : '這個瀏覽器沒有提供羅盤';
+  toast(ios && !installed ? `${why}。請改用 Safari 加到主畫面，再從主畫面打開。現在會改用走路的方向轉動地圖`
+    : compass === 'denied' ? `${why}。請把 App 完全關掉再打開，按定位後選「允許」。現在會改用走路的方向轉動地圖` : `${why}。會改用走路的方向轉動地圖`);
 }
 function onHeading(h) {
   S.heading = h;
@@ -574,7 +584,7 @@ $('btnLocate').onclick = async () => {
   startCompass();                       // iOS 規定要在點擊當下要求羅盤權限
   if (S.watch == null) startGPS();
   setFollow(S.follow === 0 ? 1 : S.follow === 1 ? 2 : 1);
-  if (S.follow === 2 && S.heading == null) toast('沒有羅盤資料，地圖維持朝北');
+  if (S.follow === 2 && S.heading == null) setTimeout(compassHelp, 1200);   // 給羅盤一點時間回報
   kv.set('gps', true); draw(); render();
 };
 // 切回畫面時 iOS 常會停掉定位，所以重新啟動
