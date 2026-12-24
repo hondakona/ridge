@@ -120,10 +120,12 @@
 
 <dialog id="dlgDays"><header><h2>分天行程</h2><button data-close>完成</button></header>
   <p id="dyInfo" class="hint"></p>
-  <div class="row"><span>總天數</span><span class="step"><button id="dyLess" aria-label="減少一天">−</button><b id="dyN">2</b><button id="dyMore" aria-label="增加一天">＋</button></span></div>
+  <div class="row" id="dyCount"><span>總天數</span><span class="step"><button id="dyLess" aria-label="減少一天">−</button><b id="dyN">2</b><button id="dyMore" aria-label="增加一天">＋</button></span></div>
   <button class="primary" id="dyAuto">自動分配</button>
   <div id="dyList"></div>
+  <p class="hint" id="dySideHint">同一個山屋要住好幾晚、每天走不同路線時，在那一天按「＋多住一晚」。</p>
   <button class="primary" id="dySave">儲存行程</button>
+  <button class="second" id="dyDown">終點加上原路返回起點</button>
   <button class="second" id="dyPick">在地圖上點選過夜點</button>
   <div id="dySavedBox"><h3>已儲存的行程</h3><div id="dySaved"></div></div>
   <h3>沿線可以過夜的地點</h3>
@@ -171,8 +173,15 @@
   <p class="hint">僅供參考，請另備其他導航工具。</p>
 </dialog>
 
-<dialog id="dlgDayName"><header><h2>儲存行程</h2><button data-close>取消</button></header>
-  <label class="field">行程名稱<input id="dnName" autocomplete="off" maxlength="40"></label>
+<dialog id="dlgSide"><header><h2>多住一晚</h2><button data-close>取消</button></header>
+  <p id="sdInfo"></p>
+  <button class="primary" id="sdPlan">在地圖上規劃當天路線</button>
+  <h3>從已有的軌跡挑一條</h3>
+  <div id="sdList"></div>
+</dialog>
+
+<dialog id="dlgDayName"><header><h2 id="dnTitle">儲存行程</h2><button data-close>取消</button></header>
+  <label class="field">名稱<input id="dnName" autocomplete="off" maxlength="40"></label>
   <p class="hint" id="dnInfo"></p>
   <button class="primary" id="dnSave">儲存</button>
 </dialog>

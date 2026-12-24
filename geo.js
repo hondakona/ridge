@@ -100,8 +100,9 @@ function smooth(pts, cum) {
 
 // 找出目前位置在路線上的哪裡。去回同路或路線交叉時，
 // 距離差不多的候選中，選最接近上次進度的一個，並優先往前走的方向。
-export function locate(route, pos, last = null) {
-  const passes = passesAt(route, pos);
+// lo、hi 可以限定只比對其中一段（多路線行程的某一天）
+export function locate(route, pos, last = null, lo = -1, hi = Infinity) {
+  const passes = passesAt(route, pos, lo, hi);
   if (!passes.length) return null;
   if (last == null) return passes[0];
   const cost = c => c.off + (c.at >= last - 30 ? c.at - last : (last - c.at) * 8) * 0.05;
@@ -109,20 +110,20 @@ export function locate(route, pos, last = null) {
 }
 
 // 路線每次經過這個位置的地方（去回同路會有兩個）
-export function passesAt(route, pos) {
+export function passesAt(route, pos, lo = -1, hi = Infinity) {
   const { pts, cum, brk } = route;
   const kx = R * rad * Math.cos(pos[1] * rad), ky = R * rad;
   const cand = [];
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
-    if (brk[i]) continue;
+    if (brk[i] || cum[i] <= lo || cum[i - 1] >= hi) continue;
     const ax = (pts[i - 1][0] - pos[0]) * kx, ay = (pts[i - 1][1] - pos[1]) * ky;
     const dx = (pts[i][0] - pos[0]) * kx - ax, dy = (pts[i][1] - pos[1]) * ky - ay;
     const L = dx * dx + dy * dy;
     const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
     const off = Math.hypot(ax + t * dx, ay + t * dy);
     if (off < best) best = off;
-    if (off < best + 25) cand.push({ off, i, t, at: cum[i - 1] + t * (cum[i] - cum[i - 1]) });
+    if (off < best + 25) cand.push({ off, i, t, at: Math.max(lo, Math.min(hi, cum[i - 1] + t * (cum[i] - cum[i - 1]))) });
   }
   // 把相連的候選併成一組，每組代表路線經過這裡的一次，取最貼近的點
   const passes = [];
@@ -180,4 +181,22 @@ export function routePoints(data, route) {
     if (n < 0) p.reverse();
     return i ? p.slice(1) : p;
   });
+}
+
+// 把 [from, to] 這段換成另一串點，其他部分不動。from 等於 to 時就是插入
+export function replacePart(route, from, to, mid) {
+  const xyz = p => [p[0], p[1], p[2] ?? null], at = d => { const a = atDistance(route, d); return [a.lon, a.lat, a.ele]; };
+  const head = [[]], tail = [[]];
+  route.pts.forEach((p, i) => {
+    if (route.cum[i] < from) { if (route.brk[i] && head.at(-1).length) head.push([]); head.at(-1).push(xyz(p)); }
+    else if (route.cum[i] > to) { if (route.brk[i] && tail.at(-1).length) tail.push([]); tail.at(-1).push(xyz(p)); }
+  });
+  const join = [...head.pop(), at(from), ...mid.map(xyz), at(to), ...tail.shift()];
+  return [...head, join, ...tail].filter(s => s.length > 1);
+}
+// 取出 a 到 b 之間的點；a 大於 b 時方向相反
+export function part(route, a, b) {
+  const lo = Math.min(a, b), hi = Math.max(a, b), at = d => { const x = atDistance(route, d); return [x.lon, x.lat, x.ele]; };
+  const out = [at(lo), ...route.pts.filter((_, i) => route.cum[i] > lo && route.cum[i] < hi).map(p => [p[0], p[1], p[2] ?? null]), at(hi)];
+  return a > b ? out.reverse() : out;
 }
