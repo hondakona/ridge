@@ -16,7 +16,7 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
   tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true, spot: null, rec: null, recPts: [],
-  marks: [], showMarks: true, plan: null, day: null, dayPick: false,
+  marks: [], showMarks: true, recLock: true, plan: null, day: null, dayPick: false,
 };
 
 /* ---------- 小工具 ---------- */
@@ -668,7 +668,7 @@ async function lockScreen() {
 }
 $('btnAwake').onclick = async () => {
   if (awake) { awake = false; native?.keepOn(false); lockObj?.release(); lockObj = null; if (!native && S.rec?.state === 'on') toast('螢幕會照常關閉。關閉後會停止記錄軌跡'); else toast('螢幕會照常自動關閉'); }
-  else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
+  else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕不會自動關閉，亮度不變'); }
   else toast('無法保持螢幕開啟。iPhone 需要 iOS 18.4 以上，並關閉低耗電模式');
   $('btnAwake').setAttribute('aria-pressed', awake);
 };
@@ -696,10 +696,20 @@ let myLock = false;   // 螢幕是為了記錄才保持開啟的，結束時要�
 async function recScreen(on) {
   if (native) return;
   if (!on) { if (myLock && awake) { awake = false; lockObj?.release(); lockObj = null; $('btnAwake').setAttribute('aria-pressed', false); } myLock = false; return; }
-  if (awake) return;
+  if (awake || !S.recLock) return;
   if (navigator.wakeLock && await lockScreen()) { awake = myLock = true; $('btnAwake').setAttribute('aria-pressed', true); }
   else toast('這個瀏覽器無法保持螢幕開啟。請到手機設定把自動鎖定調到最長，否則螢幕關閉後會停止記錄');
 }
+// 黑畫面：螢幕沒有關，所以記錄不會中斷，但不刺眼，OLED 螢幕也比較省電
+function renderDark() {
+  if ($('dark').hidden) return;
+  const r = S.rec; if (r?.state !== 'on') return void ($('dark').hidden = true);
+  const bad = $('status').classList.contains('bad'); $('dark').className = bad ? 'bad' : '';
+  $('darkText').textContent = `${clock(r.elapsed / 3.6e6)}　${km(r.dist).join(' ')}` + (bad ? `　${$('status').textContent}` : '');
+}
+$('recDark').onclick = () => { $('dlgRec').close(); $('dark').hidden = false; renderDark(); };
+$('dark').onclick = () => { $('dark').hidden = true; };
+$('recLock').onchange = e => { S.recLock = e.target.checked; kv.set('recLock', S.recLock); if (S.rec?.state === 'on') recScreen(S.recLock); renderRec(); };
 if (web) {
   web.onfail = () => toast('軌跡點沒有存成功，手機儲存空間可能不足');
   let left = 0;
@@ -739,7 +749,8 @@ function renderRec() {
   b.hidden = false; b.className = on ? 'on' : idle ? '' : 'wait'; $('recTime').textContent = idle ? '' : clock(r.elapsed / 3.6e6);
   $('recInfo').textContent = idle ? '' : `${on ? '記錄中' : r.alive ? '已暫停' : '上次的記錄中斷了，已保留到中斷前'}：${km(r.dist).join(' ')}，${clock(r.elapsed / 3.6e6)}`;
   $('recMain').textContent = idle ? '開始記錄' : on ? '暫停' : '繼續記錄'; $('recStop').hidden = idle;
-  $('alarmBox').hidden = !native; $('recHint').textContent = native ? '記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。' : '網頁版只能在螢幕開著、停在這個畫面時記錄，開始後會自動保持螢幕開啟，比較耗電。鎖定螢幕或切到別的 App 時會中斷並留下缺口，不會補成直線。';
+  $('alarmBox').hidden = !native; $('recHint').textContent = native ? '記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。' : S.recLock ? '網頁版只能在螢幕開著、停在這個畫面時記錄。App 不會改變螢幕亮度，覺得太亮可以切換成黑畫面，記錄會繼續。鎖定螢幕或切到別的 App 時會中斷並留下缺口。' : '螢幕會照手機設定自動變暗、關閉。關閉後記錄會中斷並留下缺口，再打開畫面才會繼續。';
+  $('webBox').hidden = !!native; $('recLock').checked = S.recLock; $('recDark').hidden = !on; renderDark();
   if (!native) return void ($('batteryBox').hidden = true);
   $('alarmOn').checked = r.alarm; $('alarmLimit').value = r.limit;
   $('alarmHint').textContent = !current()?.segs.length ? '還沒有選擇軌跡。先選一條軌跡，記錄時才會比對偏離。' : r.muted ? '手機的鬧鐘音量是 0，會聽不到警示音。請先把鬧鐘音量調高。' : `記錄時會比對「${current().name}」。警示音使用鬧鐘音量，靜音模式也會響。`;
@@ -810,9 +821,9 @@ function tapMap(e) {
   setFollow(0); setData('cursor', cursorData()); render();
 }
 // 點在軌跡以外：從高程檔查那一點的海拔
-async function showSpot(lon, lat) {
+async function showSpot(lon, lat, name = '') {
   clearTimeout(inspectOff);
-  const spot = { lon, lat, ele: undefined };
+  const spot = { lon, lat, ele: undefined, name };
   S.spot = spot; S.inspect = null; setData('cursor', cursorData()); render();
   if (!S.pm.dem) return;
   let e = null;
@@ -834,7 +845,7 @@ function renderSpot() {
   const b = document.createElement('b');
   b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
   const away = S.fix ? `，直線 ${km(dist([S.fix.lon, S.fix.lat], [p.lon, p.lat])).join(' ')}` : '';
-  box.append('點選處高度 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
+  box.append(p.name ? p.name + ' ' : '點選處高度 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
 }
 function addPick(ats) {
   if (!S.pick.length) S.pick = [ats[0]];
@@ -874,7 +885,7 @@ let editing = null;
 function openMark(m) {
   let from = '';
   if (!m) {
-    if (S.spot) { m = { lon: S.spot.lon, lat: S.spot.lat, ele: S.spot.ele ?? null }; from = '地圖上點選的位置'; }
+    if (S.spot) { m = { lon: S.spot.lon, lat: S.spot.lat, ele: S.spot.ele ?? null, name: S.spot.name }; from = '地圖上點選的位置'; }
     else if (S.inspect != null && S.route) { const a = atDistance(S.route, S.inspect); m = { lon: a.lon, lat: a.lat, ele: a.ele }; from = '軌跡上點選的位置'; }
     else if (S.fix) {
       const age = Math.round((Date.now() - S.fix.time) / 1000);
@@ -1099,7 +1110,7 @@ async function putDays(list) {
 async function renderDays() {
   const r = S.route, d = days(), c = cuts(), near = (a, b) => Math.abs(a - b) < 60, p = PACES[S.pace];
   $('dyInfo').textContent = `${current().name}，全程 ${km(r.length).join(' ')}`; $('dyN').textContent = wantDays;
-  const combo = !!current().combo, sides = current().sides || [], sideOf = i => sides.find(s => Math.abs(s.from - c[i]) < 1 && Math.abs(s.to - c[i + 1]) < 1);
+  const combo = !!current().combo, sides = current().sides || [], loopsOf = i => sides.filter(s => s.from > c[i] - 1 && s.to < c[i + 1] + 1);
   $('dyClear').hidden = $('dySave').hidden = $('dyList').hidden = !d.length; renderTrips();
   $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = $('dySave').hidden = $('dySavedBox').hidden = true;
   $('dyDown').hidden = dist(r.pts[0], r.pts.at(-1)) < 500;
@@ -1107,15 +1118,17 @@ async function renderDays() {
   $('dyList').replaceChildren(...(d.length ? c.slice(1).map((b, i) => {
     const v = between(r, c[i], b), el = document.createElement('div'), day = document.createElement('span'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     el.className = 'item'; day.className = 'day'; day.textContent = `D${i + 1}`;
-    const side = sideOf(i); n.textContent = side ? side.name : `${i ? d[i - 1].name : '起點'} → ${d[i]?.name || '終點'}`;
-    s.textContent = (side ? `從${d[i].name}出發，當天返回。` : '') + `${km(v.km).join(' ')}` + (r.max == null ? '' : `，爬升 ${Math.round(v.up)} m，下降 ${Math.round(v.down)} m`) + `，約\u00a0${clock(v.est)}`;
+    const loops = loopsOf(i), only = loops.length && Math.abs(loops[0].from - c[i]) < 1 && Math.abs(loops.at(-1).to - b) < 1, names = loops.map(x => x.name).join('＋');
+    n.textContent = only ? names : `${i ? d[i - 1].name : '起點'} → ${d[i]?.name || '終點'}`;
+    s.textContent = (only ? `從${(d[i] || d[i - 1]).name}出發，當天返回。` : loops.length ? `加走 ${names}。` : '') + `${km(v.km).join(' ')}` + (r.max == null ? '' : `，爬升 ${Math.round(v.up)} m，下降 ${Math.round(v.down)} m`) + `，約\u00a0${clock(v.est)}`;
     t.append(n, s); el.append(day, t);
-    if (d[i]) {
-      const acts = document.createElement('div'), more = document.createElement('button'), x = document.createElement('button');
-      acts.className = 'acts'; more.className = 'link'; more.textContent = '＋多住一晚，走別條路線'; more.onclick = () => openSide(d[i]);
-      x.className = 'link danger'; x.textContent = '移除'; x.onclick = () => side ? dropSide(side) : dropNight(d[i]);
-      acts.append(more, x); t.append(acts);
-    }
+    const acts = document.createElement('div'), link = (label, fn, cls = 'link') => { const x = document.createElement('button'); x.className = cls; x.textContent = label; x.onclick = fn; acts.append(x); };
+    acts.className = 'acts';
+    if (d[i]) link('＋多住一晚', () => openSide(d[i], 'night'));
+    link('＋同一天走別條路線', () => openSide(d[i] || d[i - 1], d[i] ? 'end' : 'start'));
+    if (loops.length) for (const x of loops) link(loops.length > 1 || !only ? `移除${x.name}` : '移除', () => dropSide(x), 'link danger');
+    else if (d[i]) link('移除', () => dropNight(d[i]), 'link danger');
+    t.append(acts);
     return el;
   }) : []));
   const list = await camps(), box = $('dyCamps');
@@ -1191,17 +1204,19 @@ async function putCombo(segs, list, sides) {
   await activate(n.id); openDays();
   return first ? n.name : true;
 }
-async function addSide(at, name, pts) {
+// how：night 多住一晚；end 當天抵達後再走；start 最後一天出發前先走
+async function addSide(at, name, pts, how) {
   const r = S.route, segs = replacePart(r, at, at, pts), len = buildRoute({ segs }).length - r.length, d = days(), here = d.find(x => Math.abs(x.at - at) < 1);
-  const move = v => v > at + .5 ? v + len : v;
-  const made = await putCombo(segs, [...d.map(x => ({ ...x, at: move(x.at) })), { at: at + len, name: here.name }],
-    [...(current().sides || []).map(s => s.from > at - .5 ? { ...s, from: s.from + len, to: s.to + len } : s), { from: at, to: at + len, name }]);
+  const move = v => v > at + (how === 'end' ? -.5 : .5) ? v + len : v;
+  const list = d.map(x => ({ ...x, at: move(x.at) })); if (how === 'night') list.push({ at: at + len, name: here.name });
+  const made = await putCombo(segs, list, [...(current().sides || []).map(s => s.from > at - .5 ? { ...s, from: s.from + len, to: s.to + len } : s), { from: at, to: at + len, name }]);
   if (made) toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : `已加入「${name}」`);
 }
 async function dropSide(s) {
-  if (!await ask(`移除「${s.name}」這一天？`, '移除', true)) return;
+  const at = v => days().some(d => Math.abs(d.at - v) < 1), whole = at(s.from) && at(s.to);   // 整天只有這一條
+  if (!await ask(whole ? `移除「${s.name}」這一天？` : `移除「${s.name}」？其他路線會保留。`, '移除', true)) return;
   const len = s.to - s.from, r = S.route, move = v => v > s.from + 1 ? v - len : v;
-  await putCombo(replacePart(r, s.from, s.to, []), days().filter(d => d.at < s.from + 1 || d.at > s.to + 1).map(d => ({ ...d, at: move(d.at) })),
+  await putCombo(replacePart(r, s.from, s.to, []), days().filter(d => !whole || Math.abs(d.at - s.to) > 1).map(d => ({ ...d, at: move(d.at) })),
     current().sides.filter(x => x !== s).map(x => x.from > s.from ? { ...x, from: x.from - len, to: x.to - len } : x));
 }
 $('dyDown').onclick = async () => {
@@ -1212,14 +1227,15 @@ $('dyDown').onclick = async () => {
   if (made) toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : '已加上原路返回');
 };
 let sideAt = null;
-function openSide(d) {
-  const a = atDistance(S.route, d.at), p = [a.lon, a.lat]; sideAt = { id: S.active, at: d.at, name: d.name, p };
-  $('sdInfo').textContent = `從${d.name}出發，當天返回。原本接下來的行程會往後延一天。`;
+function openSide(d, how) {
+  const a = atDistance(S.route, d.at), p = [a.lon, a.lat]; sideAt = { id: S.active, at: d.at, name: d.name, p, how };
+  $('sdTitle').textContent = how === 'night' ? '多住一晚' : '同一天走別條路線';
+  $('sdInfo').textContent = how === 'night' ? `從${d.name}出發，當天返回。原本接下來的行程會往後延一天。` : how === 'end' ? `當天走完原本的路線、回到${d.name}後，再從${d.name}出發並返回。天數不變。` : `最後一天先從${d.name}出發走這條路線，返回後再走原本的行程。天數不變。`;
   const list = sideChoices(p);
   $('sdList').replaceChildren(...list.map(o => {
     const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('span');
     b.className = 'item'; n.textContent = o.name; s.textContent = `${o.what}，${km(o.len).join(' ')}${o.up == null ? '' : `，爬升 ${Math.round(o.up)} m`}` + (o.peaks.length > 1 ? `。經過：${o.peaks.join('、')}` : '');
-    t.append(n, s); b.append(i, t); i.hidden = true; b.onclick = () => { $('dlgSide').close(); addSide(d.at, o.name, o.pts); };
+    t.append(n, s); b.append(i, t); i.hidden = true; b.onclick = () => { $('dlgSide').close(); addSide(d.at, o.name, o.pts, how); };
     return b;
   }));
   if (!list.length) $('sdList').innerHTML = '<p class="hint">沒有其他軌跡經過這裡（300 公尺內）。可以在地圖上規劃，或先匯入 GPX。</p>';
@@ -1260,7 +1276,7 @@ async function planSide() {
   const n = (current().sides || []).length, back = dist(p.via[0], p.via.at(-1)) > 60, pts = planSeg(), w = planWarn(p.legs);
   const name = await askName('當天路線', `路線 ${String.fromCharCode(65 + n % 26)}`, (back ? '會加上原路返回。' : '') + (w ? `其中 ${w}。` : '')); if (!name || S.plan !== p) return;
   S.plan = null; planned();
-  await addSide(s.at, name, back ? [...pts, ...[...pts].reverse()] : pts);
+  await addSide(s.at, name, back ? [...pts, ...[...pts].reverse()] : pts, s.how);
 }
 const openDays = $('btnDays').onclick = () => { wantDays = Math.max(2, days().length + 1); $('dyCamps').textContent = ''; renderDays(); show('dlgDays'); };
 $('dyLess').onclick = () => { wantDays = Math.max(2, wantDays - 1); $('dyN').textContent = wantDays; };
@@ -1288,6 +1304,69 @@ async function addNight(ats) {
   S.dayPick = false; await putDays([...d, { at, name: c?.name || `${(at / 1000).toFixed(1)} km 處` }]); show('dlgDays');
   if (ats.length > 1) toast(`路線會經過這裡 ${ats.length} 次，這次加在 ${(at / 1000).toFixed(1)} km 處`);
 }
+
+/* ---------- 離線搜尋 ---------- */
+const PLACE = ['山頭', '山屋', '營地', '水源', '通訊點', '地名', '步道', '地點'];
+const plain = s => s.replace(/台/g, '臺').replace(/\s+/g, '').toLowerCase();
+const names = { map: null, list: [], busy: false, done: 0 };
+// 第一次搜尋時從魯地圖建立地名索引，存進手機；換了地圖檔才重建
+async function indexNames() {
+  if (!S.pm.map || names.busy || names.map === S.files.map.name) return;
+  const map = S.files.map.name, old = await kv.get('names').catch(() => null);
+  if (old?.map === map) { names.map = map; names.list = old.list.map(x => [...x, plain(x[0])]); return renderSearch(); }
+  names.busy = true; names.list = []; names.done = 0; renderSearch();
+  const w = new Worker('search-worker.js'), end = msg => { w.terminate(); names.busy = false; if (msg) { toast(msg); $('sHint').textContent = msg; } };
+  w.onerror = () => end('這個瀏覽器無法建立地名索引。仍可搜尋百岳、軌跡和標記');
+  w.onmessage = ({ data }) => {
+    if (data.error) return end('建立地名索引失敗：' + data.error);
+    for (const x of data.add) names.list.push([...x, plain(x[0])]);
+    names.done = data.done / data.total;
+    if (data.end) { end(); names.map = map; kv.set('names', { map, list: names.list.map(x => x.slice(0, 5)) }).catch(() => {}); }
+    renderSearch(!data.end);
+  };
+  w.postMessage({ name: map, box: [117.9, 21.5, 122.7, 26.6] });
+}
+function findPlaces(text) {
+  const c = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (c) { let [a, b] = [+c[1], +c[2]]; if (a > 90) [a, b] = [b, a]; return inMap(b, a) ? [{ name: `${a.toFixed(5)}, ${b.toFixed(5)}`, what: '座標（緯度, 經度）', lon: b, lat: a, away: null }] : []; }
+  const q = plain(text), out = []; if (!q) return out;
+  const m = S.map?.getCenter(), here = S.fix && inMap(S.fix.lon, S.fix.lat) ? [S.fix.lon, S.fix.lat] : m ? [m.lng, m.lat] : [120.97, 23.7];
+  const add = (name, key, what, order, lon, lat, ele, go) => {
+    const i = key.indexOf(q); if (i < 0) return;
+    out.push({ name, what, lon, lat, ele, go, away: lon == null ? 0 : dist(here, [lon, lat]), rank: (key === q ? 0 : i === 0 ? 1 : 2) * 10 + order });
+  };
+  for (const k of S.marks) add(k.name, plain(k.name + k.type), '我的標記', 0, k.lon, k.lat, k.ele);
+  for (const [n, e, lon, lat] of baiyue?.peaks || []) add(n, plain(n), '百岳', 1, lon, lat, e);
+  for (const t of S.tracks) add(t.name, plain(t.name), t.baiyue ? '百岳路線' : '我的軌跡', 3, null, null, null, () => activate(t.id, true));
+  for (const [n, k, lon, lat, e, key] of names.list) add(n, key, PLACE[k], [2, 2, 3, 3, 4, 4, 5, 6][k], lon, lat, e);
+  out.sort((a, b) => a.rank - b.rank || a.away - b.away);
+  // 百岳和地圖上的山頭常是同一座，只留一筆
+  const kept = [];
+  for (const x of out) { if (kept.length >= 60) break; if (x.lon != null && kept.some(y => y.lon != null && y.name === x.name && dist([x.lon, x.lat], [y.lon, y.lat]) < 400)) continue; kept.push(x); }
+  return kept;
+}
+function renderSearch(quiet) {
+  if (!$('dlgSearch').open) return;
+  const text = $('sq').value, hit = findPlaces(text);
+  $('sHint').textContent = names.busy ? `正在建立地名索引 ${Math.floor(names.done * 100)}%，只需要做一次。建立中就可以搜尋，結果會陸續增加`
+    : !S.pm.map ? '還沒有魯地圖，目前只能搜尋百岳、軌跡和標記' : names.list.length ? `可搜尋 ${names.list.length.toLocaleString()} 個地名，不需要網路` : '';
+  if (quiet && !text.trim()) return;
+  $('sList').replaceChildren(...hit.map(x => {
+    const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('span');
+    b.className = 'item'; i.hidden = true; n.textContent = x.name;
+    s.textContent = [x.what, x.ele == null ? '' : `${Math.round(x.ele)} m`, x.away == null || x.lon == null ? '' : `${S.fix ? '離我' : '離地圖中心'} ${km(x.away).join(' ')}`].filter(Boolean).join('，');
+    t.append(n, s); b.append(i, t);
+    b.onclick = () => {
+      $('sq').blur(); $('dlgSearch').close(); if (x.go) return S.plan ? toast('規劃中不能切換軌跡，請先儲存或取消') : x.go();
+      setFollow(0); S.map.stop(); S.map.easeTo({ center: [x.lon, x.lat], zoom: Math.max(14.5, S.map.getZoom()), duration: 600 });
+      if (!S.plan) showSpot(x.lon, x.lat, x.what.startsWith('座標') ? '' : x.name);
+    };
+    return b;
+  }));
+  if (!hit.length && text.trim()) $('sList').innerHTML = `<p class="hint">找不到「<span></span>」。試試較短的關鍵字。</p>`, $('sList').querySelector('span').textContent = text.trim();
+}
+$('sq').oninput = () => renderSearch();
+$('btnSearch').onclick = () => { show('dlgSearch'); $('sq').focus(); $('sq').select(); renderSearch(); indexNames(); };
 
 /* ---------- 下方面板 ---------- */
 function render() {
@@ -1506,7 +1585,7 @@ async function registerSW() {
     S.open = await kv.get('open') ?? true;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
-    S.marks = await kv.get('marks') || []; S.showMarks = await kv.get('showMarks') ?? true;
+    S.marks = await kv.get('marks') || []; S.showMarks = await kv.get('showMarks') ?? true; S.recLock = await kv.get('recLock') ?? true;
     S.plan = await kv.get('draft') || null;
     if (current()?.segs.length) S.route = buildRoute(current());
     try { await installRoutes(); } catch (e) { console.error(e); }

@@ -1,6 +1,6 @@
 // 每次改動程式都要更新這個版本號，手機才會抓新版
-const V = 'ridge-1.14.1';
-const FILES = ['./', 'index.html', 'app.css', 'app.js', 'geo.js', 'router.js', 'recorder.js', 'store.js', 'routes.json', 'import-worker.js', 'manifest.webmanifest',
+const V = 'ridge-1.15.0';
+const FILES = ['./', 'index.html', 'app.css', 'app.js', 'geo.js', 'router.js', 'recorder.js', 'store.js', 'routes.json', 'import-worker.js', 'search-worker.js', 'manifest.webmanifest',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/fflate.js',
   'style/style.json', 'style/paper.json',
   ...['sprite', 'sprite-paper'].flatMap(d => ['', '@2x'].flatMap(x => [`style/${d}/sprite${x}.json`, `style/${d}/sprite${x}.png`])),

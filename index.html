@@ -19,9 +19,10 @@
   <button id="btnTracks" class="pill"><small id="trackHint" hidden>選擇軌跡</small><span id="trackName">選擇或匯入軌跡</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="side">
   <div class="stack">
+    <button id="btnSearch" aria-label="搜尋地點"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="7"/><path d="m15.800 15.800 5.200 5.200"/></svg></button>
     <button id="btnLayers" aria-label="圖層"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.500-5zM2.500 12.500 12 17.500l9.500-5M2.500 16.800 12 21.800l9.500-5"/></svg></button>
     <button id="btnOffline" aria-label="離線資料"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg><i id="dot"></i></button>
-    <button id="btnAwake" aria-label="螢幕保持開啟" aria-pressed="false"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.500"/><path d="M12 1.500v3m0 15v3M1.500 12h3m15 0h3M4.600 4.600l2.100 2.100m10.600 10.600 2.100 2.100m0-14.800-2.100 2.100M6.700 17.300l-2.100 2.100"/></svg></button>
+    <button id="btnAwake" aria-label="不讓螢幕自動關閉" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M1.500 12S5.500 5 12 5s10.500 7 10.500 7-4 7-10.500 7S1.500 12 1.500 12z"/><circle cx="12" cy="12" r="3"/></svg></button>
   </div>
     <button id="compass" aria-label="羅盤，按一下讓地圖朝北">
       <svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="30.500" class="face"/><g id="dial"><path d="M44.2 10.8L46.0 7.8M53.2 19.7L56.2 18.0M53.2 44.2L56.2 46.0M44.2 53.2L46.0 56.2M19.7 53.2L18.0 56.2M10.8 44.3L7.8 46.0M10.8 19.7L7.8 18.0M19.7 10.8L18.0 7.8" class="tick"/><path d="M32 11l6 13H26z" class="n"/><text x="32" y="36.500" class="nt">N</text><text x="32" y="59">南</text><text x="54" y="36">東</text><text x="10" y="36">西</text></g><path id="needle" d="M32 .8l5.500 9.500h-11z"/></svg>
@@ -123,7 +124,7 @@
   <div class="row" id="dyCount"><span>總天數</span><span class="step"><button id="dyLess" aria-label="減少一天">−</button><b id="dyN">2</b><button id="dyMore" aria-label="增加一天">＋</button></span></div>
   <button class="primary" id="dyAuto">自動分配</button>
   <div id="dyList"></div>
-  <p class="hint" id="dySideHint">同一個山屋要住好幾晚、每天走不同路線時，在那一天按「＋多住一晚」。</p>
+  <p class="hint" id="dySideHint">同一個山屋要住好幾晚、每天走不同路線時，在那一天按「＋多住一晚」。同一天要走兩條路線時，按「＋同一天走別條路線」。</p>
   <button class="primary" id="dySave">儲存行程</button>
   <button class="second" id="dyDown">終點加上原路返回起點</button>
   <button class="second" id="dyPick">在地圖上點選過夜點</button>
@@ -139,6 +140,10 @@
   <p id="recInfo"></p>
   <button class="primary" id="recMain">開始記錄</button>
   <button class="second" id="recStop">結束並儲存</button>
+  <div id="webBox">
+    <label class="row">記錄時不讓螢幕自動關閉<input type="checkbox" id="recLock"></label>
+    <button class="second" id="recDark">切換成黑畫面</button>
+  </div>
   <div id="alarmBox"><h3>偏離警示</h3>
   <label class="row">偏離選取的軌跡時發出聲音和震動<input type="checkbox" id="alarmOn"></label>
   <label class="row">偏離多遠才警示<select id="alarmLimit"><option value="50">50 公尺</option><option value="100">100 公尺</option><option value="200">200 公尺</option></select></label>
@@ -146,6 +151,12 @@
   <button class="second" id="alarmTest">試聽警示音</button></div>
   <div id="batteryBox" class="warn"><p>手機的省電功能可能會在螢幕關閉後停止記錄。請允許「稜線」不受電池最佳化限制。</p><button class="second" id="askBattery">前往允許</button></div>
   <p class="hint" id="recHint"></p>
+</dialog>
+
+<dialog id="dlgSearch"><header><h2>搜尋地點</h2><button data-close>完成</button></header>
+  <input id="sq" class="q" type="search" placeholder="山名、山屋、地名或座標" aria-label="搜尋地點" autocomplete="off" enterkeyhint="search">
+  <p class="hint" id="sHint"></p>
+  <div id="sList"></div>
 </dialog>
 
 <dialog id="dlgLayers"><header><h2>圖層</h2><button data-close>完成</button></header>
@@ -173,7 +184,7 @@
   <p class="hint">僅供參考，請另備其他導航工具。</p>
 </dialog>
 
-<dialog id="dlgSide"><header><h2>多住一晚</h2><button data-close>取消</button></header>
+<dialog id="dlgSide"><header><h2 id="sdTitle">多住一晚</h2><button data-close>取消</button></header>
   <p id="sdInfo"></p>
   <button class="primary" id="sdPlan">在地圖上規劃當天路線</button>
   <h3>從已有的軌跡挑一條</h3>
@@ -191,6 +202,7 @@
 </dialog>
 
 <input id="file" type="file" multiple hidden>
+<button id="dark" hidden aria-label="黑畫面，點一下恢復"><span id="darkText"></span><small>記錄中，點一下恢復畫面</small></button>
 <div id="toast" role="alert" hidden></div>
 <script src="vendor/maplibre-gl.js"></script>
 <script src="vendor/pmtiles.js"></script>
