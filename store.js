@@ -15,6 +15,7 @@ export const kv = {
   get: k => run('kv', 'readonly', s => s.get(k)),
   set: (k, v) => run('kv', 'readwrite', s => s.put(v, k)),
   del: k => run('kv', 'readwrite', s => s.delete(k)),
+  keys: () => run('kv', 'readonly', s => s.getAllKeys()),
 };
 export const tracks = {
   all: () => run('tracks', 'readonly', s => s.getAll()),

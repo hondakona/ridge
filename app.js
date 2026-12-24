@@ -1,6 +1,7 @@
 import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
 import { Trails, campsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
+import { twd97, twd67, dms } from './coords.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
 const native = window.RidgeNative || null;   // Android 版才有
@@ -20,7 +21,7 @@ const S = {
 };
 
 /* ---------- 小工具 ---------- */
-const topDialog = () => ['dlgAsk', 'dlgDayName', 'dlgSide'].map($).find(d => d.open) || document.querySelector('dialog[open]');
+const topDialog = () => ['dlgAsk', 'dlgPhoto', 'dlgDayName', 'dlgSide'].map($).find(d => d.open) || document.querySelector('dialog[open]');
 let toastT;
 function toast(msg, action, fn) {
   const t = $('toast');
@@ -361,6 +362,7 @@ function renderB2() {
   if (baiyue) $('b2MissText').textContent = baiyue.peaks.filter((_, i) => !got.has(i + 1)).map(p => p[0]).join('、');
 }
 function renderTracks() {
+  $('bkBox').hidden = !!native; renderBackup();
   const mine = S.tracks.filter(t => !t.baiyue && t.cat !== 'b2'), box = $('trackList');
   box.replaceChildren(...mine.map(t => trackRow(t, [trackInfo(t)])));
   if (!mine.length) box.innerHTML = '<p class="hint">還沒有自己的軌跡。可以匯入從健行筆記、Hikingbook 下載的 GPX。</p>';
@@ -442,8 +444,9 @@ async function importGPX(text, file) {
   return id;
 }
 async function importZip(f) {
-  if (f.size > 60e6) throw new Error('壓縮檔太大。地圖請直接匯入 .pmtiles 檔');
+  if (f.size > 300e6) throw new Error('壓縮檔太大。地圖請直接匯入 .pmtiles 檔');
   const z = fflate.unzipSync(new Uint8Array(await f.arrayBuffer())), names = Object.keys(z), txt = n => new TextDecoder().decode(z[n]);
+  if (z['ridge-backup.json']) return restore(z);
   const at = names.find(n => /(^|\/)style\.json$/.test(n));
   if (at) {
     const root = at.slice(0, -10), pack = { styles: {}, files: {} };
@@ -899,7 +902,7 @@ function openMark(m) {
       m = { lon: S.fix.lon, lat: S.fix.lat, ele: S.fix.ele ?? null }; from = `目前位置（±${Math.round(S.fix.acc)} m${age > STALE ? `，${age < 90 ? age + ' 秒' : Math.round(age / 60) + ' 分鐘'}前` : ''}）`;
     } else return toast('請先在地圖上點一個位置，或按箭頭開始定位');
   }
-  editing = { ...m, type: m.type || '水源' };
+  editing = { ...m, type: m.type || '水源' }; $('mkPhotos').replaceChildren(); renderPhotos();
   $('mkTitle').textContent = m.id ? '標記' : '新增標記'; $('mkDel').hidden = !m.id;
   $('mkWhere').textContent = [from, m.ele == null ? '' : `${Math.round(m.ele)} m`, `${m.lat.toFixed(5)}, ${m.lon.toFixed(5)}`, m.id && S.fix ? `離我 ${km(dist([S.fix.lon, S.fix.lat], [m.lon, m.lat])).join(' ')}（直線）` : ''].filter(Boolean).join('，');
   $('mkName').value = m.name || ''; $('mkNote').value = m.note || '';
@@ -912,7 +915,7 @@ function markTypes() {
   }));
   $('mkName').placeholder = editing.type;
 }
-async function putMarks() { await kv.set('marks', S.marks); setData('marks', markData()); renderMarks(); camps.key = null; }
+async function putMarks() { await kv.set('marks', S.marks); marksVer++; setData('marks', markData()); renderMarks(); camps.key = null; }
 $('mkSave').onclick = async () => {
   const m = { ...editing, name: $('mkName').value.trim() || editing.type, note: $('mkNote').value.trim(), id: editing.id || crypto.randomUUID(), time: editing.time || Date.now() };
   if (m.ele == null && S.pm.dem) try { m.ele = await demEle(m.lon, m.lat); } catch {}
@@ -923,7 +926,8 @@ $('mkSave').onclick = async () => {
 };
 async function dropMark(m) {
   if (!await ask(`刪除標記「${m.name}」？刪除後無法復原。`, '刪除', true)) return;
-  S.marks = S.marks.filter(x => x.id !== m.id); await putMarks(); $('dlgMark').close();
+  S.marks = S.marks.filter(x => x.id !== m.id); await putMarks(); $('dlgMark').close(); render();
+  for (const id of m.photos || []) kv.del('photo:' + id).catch(() => {});
 }
 $('mkDel').onclick = () => dropMark(S.marks.find(m => m.id === editing.id));
 $('btnMark').onclick = $('spotMark').onclick = () => openMark();
@@ -933,7 +937,7 @@ function renderMarks() {
   $('mkList').replaceChildren(...S.marks.map(m => {
     const d = document.createElement('div'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     d.className = 'item'; n.textContent = m.name;
-    s.textContent = [m.type !== m.name ? m.type : '', m.ele == null ? '' : `${Math.round(m.ele)} m`, S.fix ? `離我 ${km(dist([S.fix.lon, S.fix.lat], [m.lon, m.lat])).join(' ')}` : '', m.note].filter(Boolean).join('，');
+    s.textContent = [m.type !== m.name ? m.type : '', m.ele == null ? '' : `${Math.round(m.ele)} m`, S.fix ? `離我 ${km(dist([S.fix.lon, S.fix.lat], [m.lon, m.lat])).join(' ')}` : '', m.photos?.length ? `照片 ${m.photos.length} 張` : '', m.note].filter(Boolean).join('，');
     const go = document.createElement('button'); go.className = 'link'; go.textContent = '看地圖';
     go.onclick = () => { $('dlgTracks').close(); setFollow(0); S.map.easeTo({ center: [m.lon, m.lat], zoom: Math.max(14, S.map.getZoom()) }); };
     const ed = document.createElement('button'); ed.className = 'link'; ed.textContent = '編輯'; ed.onclick = () => openMark(m);
@@ -954,6 +958,204 @@ function marksBy(t) {
   if (!t.segs.length || !S.marks.length) return [];
   const r = buildRoute(t); return S.marks.filter(m => passesAt(r, [m.lon, m.lat])[0]?.off < 200);
 }
+
+/* ---------- 標記照片 ---------- */
+// 照片縮到長邊 1600 像素再存，每張約 300 KB。內容放在 kv 的 photo:編號，標記裡只記編號
+const PHOTO_MAX = 6; let photoUrls = [];
+const photoUrl = async id => { const b = await kv.get('photo:' + id); if (!b) return null; const u = URL.createObjectURL(new Blob([b], { type: 'image/jpeg' })); photoUrls.push(u); return u; };
+async function shrink(file) {
+  const u = URL.createObjectURL(file);
+  try {
+    const img = new Image(); img.src = u; await img.decode();
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k); c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const b = await new Promise(ok => c.toBlob(ok, 'image/jpeg', .8)); if (!b) throw new Error('轉檔失敗');
+    return await b.arrayBuffer();
+  } finally { URL.revokeObjectURL(u); }
+}
+async function renderPhotos() {
+  const m = editing, list = m.photos || [], cells = [];
+  for (const id of list) {
+    const u = await photoUrl(id), b = document.createElement('button'); b.setAttribute('aria-label', '放大照片');
+    if (u) { const i = document.createElement('img'); i.src = u; i.alt = ''; b.append(i); } else b.textContent = '照片遺失';
+    b.onclick = () => { $('phImg').src = u || ''; $('phDel').onclick = async () => { if (!await ask('從這個標記移除這張照片？', '移除', true)) return; m.photos = m.photos.filter(x => x !== id); $('dlgPhoto').close(); renderPhotos(); }; $('dlgPhoto').showModal(); };
+    cells.push(b);
+  }
+  if (editing !== m) return;
+  $('mkPhotos').replaceChildren(...cells); $('mkPhotos').hidden = !cells.length; $('mkAdd').hidden = list.length >= PHOTO_MAX;
+  $('mkAdd').textContent = list.length ? `再加照片（${list.length}/${PHOTO_MAX}）` : '加照片';
+}
+$('mkAdd').onclick = () => $('mkFile').click();
+$('mkFile').onchange = async e => {
+  const m = editing, files = [...e.target.files]; e.target.value = ''; if (!files.length) return;
+  const room = PHOTO_MAX - (m.photos?.length || 0); $('mkAdd').disabled = $('mkSave').disabled = true;
+  try {
+    for (const f of files.slice(0, room)) {
+      let b; try { b = await shrink(f); } catch { toast('有一張照片無法讀取，已略過'); continue; }
+      const id = crypto.randomUUID(); await kv.set('photo:' + id, b); m.photos = [...(m.photos || []), id];
+    }
+    if (files.length > room) toast(`每個標記最多 ${PHOTO_MAX} 張照片`);
+  } catch { toast('照片沒有存成功，手機儲存空間可能不足'); }
+  $('mkAdd').disabled = $('mkSave').disabled = false; if (editing === m) renderPhotos();
+};
+$('dlgMark').addEventListener('close', () => { photoUrls.forEach(u => URL.revokeObjectURL(u)); photoUrls = []; });
+// 清掉已經沒有標記在用的照片（按了取消、或標記已刪除）
+async function sweepPhotos() {
+  const used = new Set(S.marks.flatMap(m => m.photos || []).map(id => 'photo:' + id));
+  for (const k of await kv.keys()) if (String(k).startsWith('photo:') && !used.has(k)) await kv.del(k);
+}
+
+/* ---------- 備份與還原 ---------- */
+// 一個 zip：ridge-backup.json 加上照片。地圖檔太大不放，換手機時重新下載
+const deliver = async f => {
+  if (ios && navigator.canShare?.({ files: [f] })) {
+    try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') return null; }
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); return true;
+};
+async function makeBackup() {
+  const own = S.tracks.filter(t => !t.baiyue), plans = S.tracks.filter(t => t.baiyue && (t.days?.length || t.trips?.length)).map(t => ({ baiyue: t.baiyue, days: t.days || [], trips: t.trips || [] }));
+  const data = { app: 'ridge', v: 1, time: Date.now(), tracks: own, plans, marks: S.marks, pace: S.pace, sos: await kv.get('sosPhone') || '' }, z = { 'ridge-backup.json': new TextEncoder().encode(JSON.stringify(data)) };
+  for (const id of S.marks.flatMap(m => m.photos || [])) { const b = await kv.get('photo:' + id); if (b) z[`photos/${id}.jpg`] = [new Uint8Array(b), { level: 0 }]; }
+  const d = new Date(), p = n => String(n).padStart(2, '0'), name = `ridge-backup-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}.zip`;
+  return new File([fflate.zipSync(z)], name, { type: 'application/zip' });
+}
+async function renderBackup() {
+  const t = await kv.get('backup').catch(() => 0), own = S.tracks.filter(x => !x.baiyue).length, pics = S.marks.reduce((a, m) => a + (m.photos?.length || 0), 0);
+  $('bkInfo').textContent = `${own} 條軌跡與行程、${S.marks.length} 個標記、${pics} 張照片。` + (t ? `上次備份：${new Date(t).toLocaleDateString('zh-TW')}` : '還沒有備份過。');
+}
+$('bkSave').onclick = async () => {
+  $('bkSave').disabled = true;
+  try {
+    const f = await makeBackup(), done = async () => { await kv.set('backup', Date.now()); renderBackup(); toast(`已做好備份檔（${f.size < 1e6 ? Math.ceil(f.size / 1000) + ' KB' : mb(f.size)}），請存到雲端或傳到另一支手機`); };
+    const r = await deliver(f);
+    if (r) await done(); else if (r === null) toast('備份檔已做好', '儲存', async () => { $('toast').hidden = true; if (await deliver(f)) done(); });
+  } catch (e) { console.error(e); toast('備份失敗：' + e.message); } finally { $('bkSave').disabled = false; }
+};
+$('bkLoad').onclick = () => $('file').click();
+const goodTrack = t => t && typeof t.id === 'string' && typeof t.name === 'string' && Array.isArray(t.wpts) && Array.isArray(t.segs) && t.segs.every(s => Array.isArray(s) && s.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1])));
+const goodMark = m => m && typeof m.id === 'string' && Number.isFinite(m.lon) && Number.isFinite(m.lat);
+async function restore(z) {
+  let d; try { d = JSON.parse(new TextDecoder().decode(z['ridge-backup.json'])); } catch { throw new Error('備份檔已損壞，無法讀取'); }
+  if (d.app !== 'ridge' || !Array.isArray(d.tracks) || !Array.isArray(d.marks)) throw new Error('這不是稜線的備份檔');
+  if (d.v > 1) throw new Error('備份檔來自較新的版本，請先更新稜線');
+  const tr = d.tracks.filter(goodTrack), mk = d.marks.filter(goodMark), bare = ({ shown, ...t }) => JSON.stringify(t);
+  const tOld = new Map(S.tracks.map(t => [t.id, t])), mOld = new Map(S.marks.map(m => [m.id, m])), pOld = p => S.tracks.find(t => t.baiyue === p.baiyue), plan = t => JSON.stringify([t.days || [], t.trips || []]);
+  const clash = [...tr.filter(t => tOld.has(t.id) && bare(tOld.get(t.id)) !== bare(t)), ...mk.filter(m => mOld.has(m.id) && JSON.stringify(mOld.get(m.id)) !== JSON.stringify(m)),
+    ...(d.plans || []).filter(p => { const t = pOld(p); return t && (t.days?.length || t.trips?.length) && plan(t) !== plan(p); })];
+  const over = clash.length > 0 && await ask(`備份檔（${new Date(d.time).toLocaleString('zh-TW', { dateStyle: 'medium', timeStyle: 'short' })}）裡有 ${clash.length} 筆和這支手機的內容不同。要用哪一份？`, '用備份檔的', true, '保留這支手機的');
+  // 照片先存，全部成功後才更新標記
+  for (const n in z) { const id = n.match(/^photos\/([\w-]+)\.jpg$/)?.[1]; if (id) await kv.set('photo:' + id, z[n].slice().buffer); }
+  let nt = 0, nm = 0;
+  for (const t of tr) {
+    const old = tOld.get(t.id); if (old && !(over && bare(old) !== bare(t))) continue;
+    await tracks.put(t); nt++; if (old) { for (const k in old) delete old[k]; Object.assign(old, t); } else S.tracks.push(t);
+  }
+  S.tracks.sort((a, b) => b.added - a.added);
+  for (const p of d.plans || []) {
+    const t = pOld(p); if (!t || !Array.isArray(p.days) || plan(t) === plan(p) || ((t.days?.length || t.trips?.length) && !over)) continue;
+    t.days = p.days; t.trips = p.trips; await tracks.put(t); nt++;
+  }
+  for (const m of mk) { const i = S.marks.findIndex(x => x.id === m.id); if (i < 0) { S.marks.push(m); nm++; } else if (over && JSON.stringify(S.marks[i]) !== JSON.stringify(m)) { S.marks[i] = m; nm++; } }
+  await putMarks(); if (d.sos && !await kv.get('sosPhone')) await kv.set('sosPhone', String(d.sos));
+  navigator.storage?.persist?.(); await activate(current() ? S.active : null); renderTracks(); renderBackup();
+  toast(nt + nm ? `已還原 ${nt} 條軌跡與行程、${nm} 個標記` : '備份檔的內容這支手機都已經有了');
+}
+
+/* ---------- 求救資訊 ---------- */
+let sosT, sosEle = null;
+const sosText = () => {
+  const f = S.fix, t = twd97(f.lon, f.lat), e = f.ele ?? sosEle, hm = new Date(f.time).toLocaleTimeString('zh-TW', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `登山求救，我的位置（${hm} 定位，誤差 ${Math.round(f.acc)} 公尺）\nWGS84：${f.lat.toFixed(5)}, ${f.lon.toFixed(5)}\nTWD97：${Math.round(t.x)}, ${Math.round(t.y)}` + (e == null ? '' : `\n高度約 ${Math.round(e)} 公尺`) + `\nhttps://maps.google.com/?q=${f.lat.toFixed(5)},${f.lon.toFixed(5)}`;
+};
+function nearestName(p) {
+  let best = null;
+  const add = (name, what, lon, lat) => { if (Math.abs(lat - p[1]) > .03 || Math.abs(lon - p[0]) > .03) return; const d = dist(p, [lon, lat]); if (!best || d < best.d) best = { name, what, lon, lat, d }; };
+  for (const [n, , lon, lat] of baiyue?.peaks || []) add(n, '', lon, lat);
+  for (const x of names.list) if (x[1] <= 2) add(x[0], '', x[2], x[3]);
+  if (!best) return '';
+  const k = Math.cos(p[1] * Math.PI / 180), a = (Math.atan2((p[0] - best.lon) * k, p[1] - best.lat) * 180 / Math.PI + 360) % 360;
+  return `在「${best.name}」${['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(a / 45) % 8]}方 ${km(best.d).join(' ')}（直線）`;
+}
+function renderSOS() {
+  if (!$('dlgSOS').open) return clearInterval(sosT);
+  const f = S.fix, ok = !!f; $('soData').hidden = !ok;
+  for (const id of ['soSms', 'soCopy']) $(id).classList.toggle('off', !ok);
+  if (!ok) { $('soState').textContent = S.gpsErr || '正在定位…請到看得到天空的地方，並保持這個畫面開著。'; $('soState').className = 'warn'; return; }
+  const age = Math.round((Date.now() - f.time) / 1000), old = age > STALE, rough = f.acc > 50, t = twd97(f.lon, f.lat), u = twd67(f.lon, f.lat), e = f.ele ?? sosEle;
+  $('soState').textContent = old ? `注意：這是 ${age < 90 ? age + ' 秒' : Math.round(age / 60) + ' 分鐘'}前的位置，正在重新定位` : rough ? `注意：誤差較大（±${Math.round(f.acc)} m），請等一下再報座標` : `目前位置，誤差 ±${Math.round(f.acc)} m`;
+  $('soState').className = old || rough ? 'warn' : '';
+  $('soLat').textContent = `北緯 ${f.lat.toFixed(5)}`; $('soLon').textContent = `東經 ${f.lon.toFixed(5)}`;
+  $('soDms').textContent = `${dms(f.lat, 'N', 'S')}　${dms(f.lon, 'E', 'W')}`;
+  $('so97').textContent = `X ${Math.round(t.x)}　Y ${Math.round(t.y)}`; $('so67').parentElement.hidden = !u; if (u) $('so67').textContent = `X ${Math.round(u.x)}　Y ${Math.round(u.y)}`;
+  $('soZone').textContent = t.zone === 121 ? '' : `（${t.zone} 分帶）`;
+  $('soEle').textContent = [e == null ? '' : `高度約 ${Math.round(e)} m`, nearestName([f.lon, f.lat])].filter(Boolean).join('。');
+  $('soSms').href = `sms:${$('soPhone').value.replace(/[^\d+]/g, '')}${ios ? '&' : '?'}body=${encodeURIComponent(sosText())}`;
+}
+$('btnSOS').onclick = async () => {
+  $('soPhone').value = await kv.get('sosPhone').catch(() => '') || ''; show('dlgSOS'); loadNames();
+  if (S.watch == null || !S.fix || Date.now() - S.fix.time > 20000) startGPS();
+  sosEle = null; renderSOS(); clearInterval(sosT); sosT = setInterval(renderSOS, 1000);
+  if (S.fix && S.fix.ele == null && S.pm.dem) try { sosEle = await demEle(S.fix.lon, S.fix.lat); renderSOS(); } catch {}
+};
+$('soPhone').onchange = e => { kv.set('sosPhone', e.target.value.trim()); renderSOS(); };
+$('soSms').onclick = e => { if (!S.fix) { e.preventDefault(); toast('還沒有定位到位置，請稍候'); } };
+$('soCopy').onclick = async () => { if (!S.fix) return toast('還沒有定位到位置，請稍候'); const s = sosText(); try { await navigator.clipboard.writeText(s); toast('已複製求救文字，可以貼到 LINE 或簡訊'); } catch { toast(s); } };
+
+/* ---------- 前方提示 ---------- */
+// 路線旁的水源、山屋、營地、通訊點與自己的標記。資料來自地名索引，沒有索引時只有山屋和標記
+const ahead = { key: null, busy: false, list: [] };
+let marksVer = 0;
+const aheadKey = () => `${S.active}/${Math.round(S.route.length)}/${marksVer}/${names.map}`;
+async function loadAhead() {
+  const key = aheadKey(); if (ahead.key === key || ahead.busy) return; ahead.busy = true;
+  try {
+    const r = S.route, t = current(), C = .004, cell = new Set(), raw = [];
+    // 先用格子篩掉遠的，再算離路線多遠
+    r.pts.forEach((p, i) => { const q = i && !r.brk[i] ? r.pts[i - 1] : p, n = Math.ceil(dist(q, p) / 200) || 1; for (let k = 0; k <= n; k++) { const x = Math.floor((q[0] + (p[0] - q[0]) * k / n) / C), y = Math.floor((q[1] + (p[1] - q[1]) * k / n) / C); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) cell.add((x + i) + '/' + (y + j)); } });
+    const near = (lon, lat) => cell.has(Math.floor(lon / C) + '/' + Math.floor(lat / C));
+    for (const m of S.marks) if (near(m.lon, m.lat)) raw.push({ ...m, type: kind(m.type).name, mine: true, max: 200 });
+    for (const w of t.wpts) if (near(w.lon, w.lat)) raw.push({ ...w, type: /水源|取水/.test(w.name) ? '水源' : /山屋|山莊|避難/.test(w.name) ? '山屋' : /營地/.test(w.name) ? '營地' : /通訊/.test(w.name) ? '通訊點' : kind(w.type).name, max: 200 });
+    for (const [name, k, lon, lat] of names.list) if (k >= 1 && k <= 4 && near(lon, lat)) raw.push({ name, lon, lat, type: ['', '山屋', '營地', '水源', '通訊點'][k], max: k < 3 ? 250 : 120 });
+    if (!names.map && S.pm.map) raw.push(...(await campsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).map(c => ({ ...c, type: c.hut ? '山屋' : '營地', max: 250 })));
+    const list = [];
+    for (const c of raw) for (const p of passesAt(r, [c.lon, c.lat])) if (p.off < c.max && !list.some(x => x.type === c.type && Math.abs(x.at - p.at) < 80 && dist([x.lon, x.lat], [c.lon, c.lat]) < 100)) list.push({ at: p.at, off: p.off, name: c.name, type: c.type, lon: c.lon, lat: c.lat, mine: c.mine, note: c.note });
+    if (S.route === r) { ahead.key = key; ahead.list = list.sort((a, b) => a.at - b.at); }
+  } catch (e) { console.error(e); ahead.key = key; ahead.list = []; } finally { ahead.busy = false; }
+  if (S.route) render(); if ($('dlgAhead').open) renderAhead();
+}
+// 從哪裡看到哪裡：有定位在路線上就從目前位置，否則從起點（或當天起點）
+function aheadSpan() {
+  const [lo, hi] = S.day && S.range ? S.range : [0, S.route.length], live = S.at && S.at.off < 200 && S.at.at >= lo && S.at.at <= hi;
+  return { from: live ? S.at.at : lo, to: hi, live };
+}
+const aheadList = () => { const { from, to } = aheadSpan(); return ahead.list.filter(x => x.at > from + 15 && x.at <= to + 1); };
+function renderAheadBar() {
+  if (ahead.key !== aheadKey()) loadAhead();
+  const box = $('ahead'), g = { 水源: '水源', 山屋: '山屋', 營地: '營地', 通訊點: '通訊', 危險: '危險', 岔路: '岔路' }, seen = new Set(), from = aheadSpan().from, out = [];
+  if (ahead.key === aheadKey()) for (const x of aheadList()) if (g[x.type] && !seen.has(x.type)) { seen.add(x.type); out.push([x.type, `${g[x.type]} ${km(x.at - from).join(' ')}`]); }
+  box.hidden = !out.length || S.pick || S.dayPick || (S.range && !S.day); if (box.hidden) return;
+  const text = (aheadSpan().live ? '前方' : '沿途') + out.map(x => x[1]).join(); if (box.dataset.t === text) return; box.dataset.t = text;
+  const b = document.createElement('b'); b.textContent = aheadSpan().live ? '前方' : '沿途';
+  box.replaceChildren(b, ...out.map(([type, s]) => { const e = document.createElement('span'); e.textContent = s; e.style.color = kind(type).color; return e; }));
+}
+function renderAhead() {
+  const { from, to, live } = aheadSpan(), r = S.route, list = aheadList();
+  $('ahInfo').textContent = `${current().name}${S.day ? ` D${S.day}` : ''}，從${live ? '目前位置' : S.day ? '當天起點' : '起點'}到終點還有 ${km(to - from).join(' ')}。`;
+  $('ahList').replaceChildren(...list.map(x => {
+    const v = between(r, from, x.at), b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
+    b.className = 'item'; n.textContent = x.name === x.type ? x.name : `${x.name}`;
+    s.textContent = [`${km(x.at - from).join(' ')}`, r.max == null ? '' : `爬升 ${Math.round(v.up)} m`, `約\u00a0${clock(v.est)}`, x.off > 40 ? `離路線 ${Math.round(x.off)} m` : '', x.mine ? '我的標記' : '', x.note].filter(Boolean).join('，');
+    t.append(n, s); b.append(icon(kind(x.type)), t);
+    b.onclick = () => { $('dlgAhead').close(); setFollow(0); S.map.stop(); S.map.easeTo({ center: [x.lon, x.lat], zoom: Math.max(14.5, S.map.getZoom()) }); showSpot(x.lon, x.lat, x.name); };
+    return b;
+  }));
+  if (!list.length) $('ahList').innerHTML = '<p class="hint">前方沒有找到水源、山屋、營地或通訊點。</p>';
+  const need = S.pm.map && !names.map; $('ahIndex').hidden = !need || names.busy; $('ahNote').textContent = names.busy ? `正在建立地名索引 ${Math.floor(names.done * 100)}%，完成後會列出水源和通訊點` : need ? '還沒建立地名索引，所以缺少水源和通訊點。' : '';
+}
+$('ahead').onclick = () => { renderAhead(); show('dlgAhead'); clearInterval(aheadT); aheadT = setInterval(() => $('dlgAhead').open ? names.busy && renderAhead() : clearInterval(aheadT), 1000); };
+let aheadT;
+$('ahIndex').onclick = () => { indexNames(); renderAhead(); };
 
 /* ---------- 規劃路線 ---------- */
 const mapTile = async (z, x, y) => (await S.pm.map.getZxy(z, x, y))?.data;
@@ -1408,8 +1610,8 @@ const names = { map: null, list: [], busy: false, done: 0 };
 // 第一次搜尋時從魯地圖建立地名索引，存進手機；換了地圖檔才重建
 async function indexNames() {
   if (!S.pm.map || names.busy || names.map === S.files.map.name) return;
-  const map = S.files.map.name, old = await kv.get('names').catch(() => null);
-  if (old?.map === map) { names.map = map; names.list = old.list.map(x => [...x, plain(x[0])]); return renderSearch(); }
+  if (await loadNames()) return renderSearch();
+  const map = S.files.map.name;
   names.busy = true; names.list = []; names.done = 0; renderSearch();
   const w = new Worker('search-worker.js'), end = msg => { w.terminate(); names.busy = false; if (msg) { toast(msg); $('sHint').textContent = msg; } };
   w.onerror = () => end('這個瀏覽器無法建立地名索引。仍可搜尋百岳、軌跡和標記');
@@ -1421,6 +1623,12 @@ async function indexNames() {
     renderSearch(!data.end);
   };
   w.postMessage({ name: map, box: [117.9, 21.5, 122.7, 26.6] });
+}
+// 讀回已經建好的索引，不會重新建立
+async function loadNames() {
+  if (!S.pm.map || names.busy) return false; const map = S.files.map.name; if (names.map === map) return true;
+  const old = await kv.get('names').catch(() => null); if (old?.map !== map || names.busy) return false;
+  names.map = map; names.list = old.list.map(x => [...x, plain(x[0])]); return true;
 }
 function findPlaces(text) {
   const c = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
@@ -1534,6 +1742,7 @@ function render() {
     num('nEle', e != null ? [Math.round(e), 'm'] : ['–']);
     $('lEle').textContent = gps != null ? 'GPS 海拔' : a?.ele != null ? '軌跡海拔' : '最高海拔';
   }
+  renderAheadBar();
   $('cell3').className = pace ? 'pace' : '';
   $('btnProfile').setAttribute('aria-expanded', S.profile);
   $('grip').hidden = $('pInfo').hidden = !S.profile || r.max == null;
@@ -1701,6 +1910,7 @@ async function registerSW() {
   else try { if (await web.load()) { recScreen(true); startGPS(); toast('已接續剛才的記錄，中斷的時段會留下缺口'); } } catch (e) { console.error(e); }
   pullRec();
   if (S.watch == null && await kv.get('gps').catch(() => 0)) startGPS();
+  setTimeout(async () => { if (await loadNames()) render(); sweepPhotos().catch(e => console.error(e)); }, 1500);
   await renderChecks();
 })();
 window.ridge = S;
