@@ -725,7 +725,12 @@ if (web) {
   setInterval(() => { if (S.rec?.state === 'on' && document.visibilityState === 'visible' && Date.now() - (S.fix?.time || 0) > 60000) startGPS(); }, 60000);
 }
 // 把選取的軌跡交給背景服務，螢幕關閉時由它比對
-function syncRoute() { native?.setRoute(JSON.stringify((current()?.segs || []).map(s => s.flatMap(p => [p[0], p[1]])))); }
+// 多路線行程選了某一天時，背景的偏離警示也只跟當天的路線比對
+function syncRoute() {
+  if (!native) return;
+  const segs = S.day && S.range && current()?.combo ? [part(S.route, ...S.range)] : current()?.segs || [];
+  native.setRoute(JSON.stringify(segs.map(s => s.flatMap(p => [p[0], p[1]]))));
+}
 let ending = false;
 async function pullRec() {
   S.rec = JSON.parse(REC.recState());
@@ -1078,7 +1083,7 @@ function setDay(n) {
 }
 let keptDay;
 function renderDayBar() {
-  if (S.booted && keptDay !== `${S.active}/${S.day}`) { keptDay = `${S.active}/${S.day}`; keepDay(); setData('active', activeData()); }
+  if (S.booted && keptDay !== `${S.active}/${S.day}`) { keptDay = `${S.active}/${S.day}`; keepDay(); setData('active', activeData()); if (current()?.combo) syncRoute(); }
   const box = $('dayBar'), n = days().length; box.hidden = !n; if (!n) return;
   const key = `${S.active}/${n}/${S.day}`; if (box.dataset.k === key) return; box.dataset.k = key;
   box.replaceChildren(...['全程', ...Array.from({ length: n + 1 }, (_, i) => `D${i + 1}`)].map((s, i) => {
