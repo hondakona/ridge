@@ -1207,7 +1207,8 @@ async function dropSide(s) {
 $('dyDown').onclick = async () => {
   const r = S.route, end = r.length, near = (await camps()).filter(c => end - c.at < 500).at(-1), p = r.pts.at(-1);
   const hut = near?.name || S.marks.find(m => ['營地', '山屋'].includes(m.type) && dist(p, [m.lon, m.lat]) < 300)?.name || current().wpts.find(w => dist(p, [w.lon, w.lat]) < 300)?.name || '折返點';
-  const made = await putCombo(replacePart(r, end, end, part(r, end, 0)), [...days(), { at: end, name: hut }], current().sides || []);
+  const segs = replacePart(r, end, end, []); segs.at(-1).push(...part(r, end, 0));   // 走回起點就結束，不再接回山屋
+  const made = await putCombo(segs, [...days(), { at: end, name: hut }], current().sides || []);
   if (made) toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : '已加上原路返回');
 };
 let sideAt = null;
