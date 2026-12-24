@@ -25,7 +25,7 @@ function toast(msg, action, fn) {
   t.textContent = msg;
   if (action) { const b = document.createElement('button'); b.textContent = action; b.onclick = fn; t.append(b); }
   // 開著的 dialog 會蓋住一般元素，所以把訊息放進最上層的 dialog
-  (document.querySelector('dialog[open]') || document.body).append(t);
+  (($('dlgAsk').open && $('dlgAsk')) || document.querySelector('dialog[open]') || document.body).append(t);
   t.hidden = false; clearTimeout(toastT);
   if (!action) toastT = setTimeout(() => { t.hidden = true; }, 5000);
 }
@@ -41,6 +41,17 @@ document.querySelectorAll('dialog').forEach(d => {
   d.onclick = e => { if (e.target === d) d.close(); };
   d.onclose = () => { if (d.contains($('toast'))) document.body.append($('toast')); };
 });
+
+// 自己畫的確認視窗。有些手機瀏覽器（例如 iPhone 的 Brave）會擋掉內建的 confirm()，按了刪除卻沒反應
+function ask(msg, yes, danger) {
+  const d = $('dlgAsk'); $('askMsg').textContent = msg; $('askYes').textContent = yes; $('askYes').className = danger ? 'primary red' : 'primary';
+  return new Promise(ok => {
+    let v = false;
+    $('askYes').onclick = () => { v = true; d.close(); };
+    d.addEventListener('close', () => ok(v), { once: true });
+    d.showModal();
+  });
+}
 
 /* ---------- 地圖 ---------- */
 const protocol = new pmtiles.Protocol({ metadata: true });
@@ -194,9 +205,10 @@ const rangeData = () => {
 const setData = (id, d) => S.map?.getSource(id)?.setData(d);
 function redrawTracks() { setData('others', othersData()); setData('active', activeData()); setData('wpts', wptData()); setData('cursor', cursorData()); setData('range', rangeData()); }
 
+const HOME = { center: [120.97, 23.7], zoom: 7 }, inMap = (lon, lat) => lon > 117.9 && lon < 122.7 && lat > 21.5 && lat < 26.6;
 let me;
 async function initMap() {
-  const v = await kv.get('view') || { center: [120.97, 23.7], zoom: 7 };
+  let v = await kv.get('view'); if (!v || !inMap(...v.center)) v = HOME;
   S.map = new maplibregl.Map({
     container: 'map', style: await buildStyle(), center: v.center, zoom: v.zoom, maxZoom: 18, minZoom: 6,
     maxPitch: 0, attributionControl: false, localIdeographFontFamily: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif', fadeDuration: 0,
@@ -306,7 +318,7 @@ function trackRow(t, info) {
   if (t.plan) acts.append(btn('編輯路線', () => startPlan(t)));
   if (!t.baiyue && t.segs.length) acts.append(btn('匯出 GPX', () => exportGPX(t)));
   if (!t.baiyue) acts.append(btn('刪除', async () => {
-    if (!confirm(`刪除「${t.name}」？`)) return;
+    if (!await ask(`刪除「${t.name}」？刪除後無法復原。`, '刪除', true)) return;
     await tracks.del(t.id); S.tracks = S.tracks.filter(x => x !== t);
     if (on) await activate(null); else redrawTracks();
     renderTracks();
@@ -482,7 +494,7 @@ const dl = (f, l) => importBig(RUDY + f, l).catch(e => toast(e.message));
 $('dlMap').onclick = () => dl('MOI_OSM_Taiwan_TOPO_Rudy.pmtiles', '魯地圖');
 $('dlDem').onclick = () => dl('taiwan_dem.pmtiles', '高程檔');
 $('wipe').onclick = async () => {
-  if (busy || !confirm('刪除手機裡的地圖與高程檔？軌跡會保留。')) return;
+  if (busy || !await ask('刪除手機裡的地圖與高程檔？軌跡會保留。', '刪除', true)) return;
   const old = Object.values(S.files); S.files = {}; await kv.set('files', {}); await loadArchives(); await restyle();
   for (const f of old) await removeBig(f.name);
   renderChecks();
@@ -559,6 +571,11 @@ function draw() {
   if (!S.fix) return;
   me.setLngLat([S.fix.lon, S.fix.lat]); if (!me._on) { me.addTo(S.map); me._on = true; }
   setData('acc', accData()); setData('active', activeData()); turn();
+  if (S.follow && !inMap(S.fix.lon, S.fix.lat)) {
+    // 圖資只有台灣。移到國外只會看到空白，所以留在原地並說明
+    setFollow(0); toast('目前位置在台灣以外，這份地圖只有台灣，所以不移動地圖。使用 Android 模擬器時，請先把模擬位置設在台灣');
+    const c = S.map.getCenter(); if (!inMap(c.lng, c.lat)) S.map.jumpTo(HOME);
+  }
   if (S.follow) S.map.easeTo({ center: [S.fix.lon, S.fix.lat], zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && facing() != null ? facing() : S.map.getBearing(), duration: 500 });
 }
 function turn() {
@@ -696,7 +713,7 @@ if (native) {
     const s = S.rec.state;
     if (s === 'on') native.recPause(); else if (s === 'idle') { S.recPts = []; native.recStart(); S.watch = 1; setFollow(1); } else native.recResume();
   };
-  $('recStop').onclick = () => { if (confirm('結束並儲存這次的記錄？')) { ending = true; S.rec.state === 'on' || S.rec.alive ? native.recStop() : pullRec(); } };
+  $('recStop').onclick = async () => { if (await ask('結束並儲存這次的記錄？', '結束並儲存')) { ending = true; S.rec.state === 'on' || S.rec.alive ? native.recStop() : pullRec(); } };
   $('alarmOn').onchange = $('alarmLimit').onchange = () => { native.setAlarm($('alarmOn').checked, +$('alarmLimit').value); pullRec(); };
   $('alarmTest').onclick = () => native.testAlarm();
   $('askBattery').onclick = () => native.askBattery();
@@ -716,7 +733,7 @@ if (native) {
     rec() { if (S.booted) pullRec(); },
     saved(ok) { toast(ok ? '已匯出 GPX' : '匯出失敗，請換一個位置再試'); },
     // 返回鍵：先關掉開著的視窗
-    back() { const d = document.querySelector('dialog[open]'); if (d) d.close(); return !!d; },
+    back() { const d = $('dlgAsk').open ? $('dlgAsk') : document.querySelector('dialog[open]'); if (d) d.close(); return !!d; },
   };
 }
 
@@ -842,10 +859,11 @@ $('mkSave').onclick = async () => {
   try { await putMarks(); } catch { return toast('標記沒有存成功，手機儲存空間可能不足'); }
   navigator.storage?.persist?.(); $('dlgMark').close(); S.spot = null; S.inspect = null; setData('cursor', cursorData()); render(); toast(`已儲存標記「${m.name}」`);
 };
-$('mkDel').onclick = async () => {
-  if (!confirm(`刪除標記「${editing.name}」？`)) return;
-  S.marks = S.marks.filter(m => m.id !== editing.id); await putMarks(); $('dlgMark').close();
-};
+async function dropMark(m) {
+  if (!await ask(`刪除標記「${m.name}」？刪除後無法復原。`, '刪除', true)) return;
+  S.marks = S.marks.filter(x => x.id !== m.id); await putMarks(); $('dlgMark').close();
+}
+$('mkDel').onclick = () => dropMark(S.marks.find(m => m.id === editing.id));
 $('btnMark').onclick = $('spotMark').onclick = () => openMark();
 $('mkShow').onchange = e => { S.showMarks = e.target.checked; kv.set('showMarks', S.showMarks); setData('marks', markData()); };
 function renderMarks() {
@@ -857,7 +875,9 @@ function renderMarks() {
     const go = document.createElement('button'); go.className = 'link'; go.textContent = '看地圖';
     go.onclick = () => { $('dlgTracks').close(); setFollow(0); S.map.easeTo({ center: [m.lon, m.lat], zoom: Math.max(14, S.map.getZoom()) }); };
     const ed = document.createElement('button'); ed.className = 'link'; ed.textContent = '編輯'; ed.onclick = () => openMark(m);
-    t.append(n, s); d.append(icon(kind(m.type)), t, go, ed); return d;
+    const rm = document.createElement('button'); rm.className = 'link danger'; rm.textContent = '刪除'; rm.onclick = () => dropMark(m);
+    const acts = document.createElement('div'); acts.className = 'acts'; acts.append(go, ed, rm);
+    t.append(n, s, acts); d.append(icon(kind(m.type)), t); return d;
   }));
   if (!S.marks.length) $('mkList').innerHTML = '<p class="hint">還沒有標記。</p>';
 }
@@ -893,7 +913,7 @@ async function thicken(pts) {
 async function lift(pts) { if (S.pm.dem) for (const p of pts) if (p[2] == null) p[2] = await demEle(p[0], p[1]); return pts; }
 async function startPlan(t) {
   if (!S.pm.map) { toast('規劃路線需要魯地圖，請先下載'); return $('btnOffline').click(); }
-  if (S.plan?.via.length && !confirm('目前有規劃到一半的路線，要放棄並重新開始嗎？')) return;
+  if (S.plan?.via.length && !await ask('目前有規劃到一半的路線，要放棄並重新開始嗎？', '放棄並重新開始', true)) return;
   $('dlgTracks').close();
   S.plan = { via: [], legs: [], mode: 'trail' };
   if (t) { S.plan = { ...structuredClone(t.plan), mode: 'trail', id: t.id, name: t.name }; for (const l of S.plan.legs) await lift(l.pts); if (S.active === t.id) await activate(null); t.shown = false; }
@@ -936,8 +956,8 @@ $('qUndo').onclick = () => {
 };
 $('qBack').onclick = () => { const p = S.plan; if (p.via.length > 1) addVia(p.via[0]); };
 $('qMode').querySelectorAll('button').forEach(b => { b.onclick = () => { S.plan.mode = b.dataset.m; render(); }; });
-$('qCancel').onclick = () => {
-  if (S.plan.legs.length && !confirm(S.plan.id ? '放棄這次的修改？' : '放棄這條規劃中的路線？')) return;
+$('qCancel').onclick = async () => {
+  if (S.plan.legs.length && !await ask(S.plan.id ? '放棄這次的修改？' : '放棄這條規劃中的路線？', '放棄', true)) return;
   planStop++; const t = S.tracks.find(x => x.id === S.plan.id); if (t) t.shown = true;
   S.plan = null; planned(); redrawTracks();
 };
@@ -1038,7 +1058,7 @@ $('btnDays').onclick = () => { wantDays = Math.max(2, days().length + 1); $('dyC
 $('dyLess').onclick = () => { wantDays = Math.max(2, wantDays - 1); $('dyN').textContent = wantDays; };
 $('dyMore').onclick = () => { wantDays = Math.min(15, wantDays + 1); $('dyN').textContent = wantDays; };
 $('dyAuto').onclick = async () => {
-  if (days().length && !confirm('要用自動分配取代目前的過夜點嗎？')) return;
+  if (days().length && !await ask('要用自動分配取代目前的過夜點嗎？', '取代')) return;
   const r = S.route, T = r.est.at(-1), list = await camps(), out = [], one = T / wantDays;
   for (let i = 1, prev = 0; i < wantDays; i++) {
     const goal = one * i, est = at => atDistance(r, at).est;
@@ -1052,7 +1072,7 @@ $('dyAuto').onclick = async () => {
   if (out.some(d => / km 處$/.test(d.name))) toast('有些過夜點附近沒有山屋或營地，只是依時間切開。請確認能不能紮營');
 };
 $('dyPick').onclick = () => { S.dayPick = true; S.day = null; S.range = null; S.pick = null; S.inspect = null; S.open = true; setData('range', rangeData()); $('dlgDays').close(); setFollow(0); render(); };
-$('dyClear').onclick = () => { if (confirm('清除這條軌跡的分天？')) putDays([]); };
+$('dyClear').onclick = async () => { if (await ask('清除這條軌跡的分天？', '清除', true)) putDays([]); };
 async function addNight(ats) {
   const d = days(), r = S.route, free = ats.filter(a => a > 300 && a < r.length - 300 && !d.some(x => Math.abs(x.at - a) < 100));
   if (!free.length) return toast('這裡已經是過夜點，或太靠近起點、終點');
@@ -1079,6 +1099,7 @@ function render() {
   if (stale) { msg = `位置是 ${age < 90 ? Math.round(age) + ' 秒' : Math.round(age / 60) + ' 分鐘'}前的，正在重新定位`; bad = true; }
   else if (S.gpsErr && !S.fix) msg = S.gpsErr;
   else if (!S.fix) msg = S.watch != null ? '正在定位…' : !S.pm.map && S.booted ? '還沒有離線地圖，按右上角下載圖示加入' : '按右下角箭頭開始定位';
+  else if (!inMap(S.fix.lon, S.fix.lat)) msg = '目前位置在台灣以外，不在地圖範圍內';
   else if (r && S.far != null && S.far >= 2000) msg = `距離這條軌跡 ${km(S.far).join(' ')}`;
   else if (r && S.fix.acc > OFF_ROUTE) msg = `定位精度低（±${Math.round(S.fix.acc)} m），無法判斷是否偏離`;
   else if (r && S.at && S.at.off > OFF_ROUTE) { msg = `偏離軌跡 ${km(S.at.off).join(' ')}`; bad = true; }
