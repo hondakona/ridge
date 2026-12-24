@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest } from './geo.js';
 import { Trails, campsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
@@ -1274,21 +1274,21 @@ function openSide(d, how) {
 // 現有軌跡中，從這個山屋出發又回到這裡的走法。一天超過 40 公里的不列
 const DAY_MAX = 40000;
 function sideChoices(p) {
-  const out = [], tops = new Map(), near = baiyue ? baiyue.peaks.filter(k => dist(p, [k[2], k[3]]) < DAY_MAX / 2) : [];
+  const out = [], near = baiyue ? baiyue.peaks.filter(k => dist(p, [k[2], k[3]]) < DAY_MAX / 2) : [];
   const make = (name, what, pts) => {
     const q = buildRoute({ segs: [pts] }), peaks = baiyue ? (peaksOn({ segs: [pts] }) || []).map(n => baiyue.peaks[n - 1][0]) : [];
     return { name, what, pts, len: q.length, up: q.max == null ? null : q.up.at(-1), peaks };
   };
-  for (const t of S.tracks) {
-    if (!t.segs.length || t.combo) continue;
+  // 來回附近的百岳：在所有軌跡接成的路網上找最短的走法，不照原軌跡的先後順序繞
+  const tops = [], src = S.tracks.filter(t => t.segs.length && !t.combo);
+  shortest(src, p, near.map(k => [k[2], k[3]]), DAY_MAX / 2).forEach((pts, i) => {
+    if (!pts || pts.length < 2) return;
+    const o = make(near[i][0], `來回${near[i][0]}`, [...pts, ...[...pts].reverse()]); if (o.len > 300) tops.push(o);
+  });
+  for (const t of src) {
     if (!t.segs.some(s => s.some(q => Math.abs(q[1] - p[1]) < .02 && Math.abs(q[0] - p[0]) < .02))) continue;
     const r = buildRoute(t), ps = passesAt(r, p).filter(x => x.off < 300).map(x => x.at).sort((a, b) => a - b); if (!ps.length) continue;
     const back = (a, b) => { const x = part(r, a, b); return [...x, ...[...x].reverse()]; };
-    // 來回附近的百岳，同一座只留最短的走法
-    for (const k of near) for (const q of passesAt(r, [k[2], k[3]])) for (const a of ps) {
-      const len = Math.abs(q.at - a) * 2; if (q.off > 100 || len < 500 || len > DAY_MAX || tops.get(k[0])?.len <= len) continue;
-      tops.set(k[0], { len, get: () => make(k[0], `來回${k[0]}，沿「${t.name}」`, back(a, q.at)) });
-    }
     const add = (what, len, pts) => { if (len < 500 || len > DAY_MAX) return; const o = make(t.name, what, pts()); if (!t.baiyue || o.peaks.length > 1) out.push(o); };
     ps.slice(1).forEach((b, i) => add('從這裡出發再回來的路段', b - ps[i], () => part(r, ps[i], b)));
     if (t.baiyue) continue;   // 內建路線都以百岳為目的地，其他走法上面已經涵蓋
@@ -1297,7 +1297,7 @@ function sideChoices(p) {
       add('走到軌跡起點，原路返回', ps[0] * 2, () => back(ps[0], 0));
     }
   }
-  return [...[...tops.values()].sort((a, b) => a.len - b.len).map(x => x.get()), ...out.sort((a, b) => a.len - b.len)];
+  return [...tops.sort((a, b) => a.len - b.len), ...out.sort((a, b) => a.len - b.len)];
 }
 $('sdPlan').onclick = async () => { $('dlgSide').close(); $('dlgDays').close(); await startPlan(null, sideAt); };
 async function planSide() {

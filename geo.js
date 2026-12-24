@@ -200,3 +200,50 @@ export function part(route, a, b) {
   const out = [at(lo), ...route.pts.filter((_, i) => route.cum[i] > lo && route.cum[i] < hi).map(p => [p[0], p[1], p[2] ?? null]), at(hi)];
   return a > b ? out.reverse() : out;
 }
+// 把多條軌跡接成路網，從 start 找到每個 goal 的最短走法。goals 是 [經度, 緯度]，回傳點列或 null
+export function shortest(tracks, start, goals, limit) {
+  const nodes = new Map(), K = 1e5, near = new Map();
+  const cell = p => [Math.floor(p[0] * 5000), Math.floor(p[1] * 5000)];   // 約 20 公尺一格
+  const link = (a, b) => { const d = dist(a.p, b.p); a.adj.push([b, d]); b.adj.push([a, d]); };
+  let base = null;
+  for (const t of tracks) for (const seg of t.segs) {
+    let prev = null, run = 0;
+    for (const p of seg) {
+      if (dist(p, start) > limit) { prev = null; continue; }
+      const k = Math.round(p[0] * K) + '/' + Math.round(p[1] * K); let n = nodes.get(k);
+      if (!n) { nodes.set(k, n = { p: [p[0], p[1], p[2] ?? null], adj: [], t, run: 0, cost: Infinity }); }
+      if (prev && prev !== n) {
+        run += dist(prev.p, n.p); if (!n.adj.some(e => e[0] === prev)) link(prev, n);
+        const kx = Math.cos(start[1] * rad), ax = (prev.p[0] - start[0]) * kx, ay = prev.p[1] - start[1], dx = (n.p[0] - start[0]) * kx - ax, dy = n.p[1] - start[1] - ay, L = dx * dx + dy * dy;
+        const u = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0, off = Math.hypot(ax + u * dx, ay + u * dy);
+        if (!base || off < base.off) base = { off, a: prev, b: n, u };
+      }
+      // 自己匯入的軌跡，去程和回程的點不會完全重合，15 公尺內視為同一條路
+      if (!t.baiyue && !n.done) {
+        const [x, y] = cell(n.p);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of near.get((x + i) + '/' + (y + j)) || [])
+          if ((m.t !== t || Math.abs(m.run - run) > 150) && dist(m.p, n.p) < 15) link(m, n);
+      }
+      if (!n.done) { n.done = true; n.t = t; n.run = run; const c = cell(n.p).join('/'); if (near.has(c)) near.get(c).push(n); else near.set(c, [n]); }
+      prev = n;
+    }
+  }
+  if (!base || base.off * rad * R > 300) return goals.map(() => null);
+  const e = base.a.p[2] == null || base.b.p[2] == null ? null : base.a.p[2] + (base.b.p[2] - base.a.p[2]) * base.u;
+  const from = { p: [base.a.p[0] + (base.b.p[0] - base.a.p[0]) * base.u, base.a.p[1] + (base.b.p[1] - base.a.p[1]) * base.u, e], cost: 0 };
+  const heap = [], push = (n, c, prev) => { if (n.cost <= c) return; n.cost = c; n.prev = prev; let i = heap.length; heap.push([c, n]); while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
+  for (const n of [base.a, base.b]) push(n, dist(from.p, n.p), from);
+  while (heap.length) {
+    const [c, n] = heap[0], last = heap.pop();
+    if (heap.length) { heap[0] = last; for (let i = 0; ;) { let k = 2 * i + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[i][0] <= heap[k][0]) break; [heap[i], heap[k]] = [heap[k], heap[i]]; i = k; } }
+    if (c > n.cost || c > limit) continue;
+    for (const [m, d] of n.adj) push(m, c + d, n);
+  }
+  return goals.map(g => {
+    let best = null, off = 100;
+    for (const n of nodes.values()) if (n.cost < Infinity && Math.abs(n.p[1] - g[1]) < .001) { const d = dist(n.p, g); if (d < off) { off = d; best = n; } }
+    if (!best) return null;
+    const out = []; for (let n = best; n; n = n.prev) out.push(n.p);
+    return out.reverse();
+  });
+}
