@@ -123,7 +123,9 @@
   <div class="row"><span>總天數</span><span class="step"><button id="dyLess" aria-label="減少一天">−</button><b id="dyN">2</b><button id="dyMore" aria-label="增加一天">＋</button></span></div>
   <button class="primary" id="dyAuto">自動分配</button>
   <div id="dyList"></div>
+  <button class="primary" id="dySave">儲存行程</button>
   <button class="second" id="dyPick">在地圖上點選過夜點</button>
+  <div id="dySavedBox"><h3>已儲存的行程</h3><div id="dySaved"></div></div>
   <h3>沿線可以過夜的地點</h3>
   <p class="hint">勾選要過夜的地點。資料取自地圖和你的標記，不代表目前開放，請先申請山屋或營地。</p>
   <div id="dyCamps"></div>
@@ -167,6 +169,12 @@
   <button id="wipe" class="danger">刪除地圖與高程檔</button>
   <p class="hint">地圖：<a href="https://rudymap.tw" target="_blank" rel="noopener">魯地圖</a>，© Rudy Chung。圖資 © OpenStreetMap 貢獻者（ODbL）。等高線與高程：內政部 20 公尺 DTM。圖例樣式改作自 Tobias Kühn 的 Elevate（CC BY-NC-SA 3.0）。</p>
   <p class="hint">僅供參考，請另備其他導航工具。</p>
+</dialog>
+
+<dialog id="dlgDayName"><header><h2>儲存行程</h2><button data-close>取消</button></header>
+  <label class="field">行程名稱<input id="dnName" autocomplete="off" maxlength="40"></label>
+  <p class="hint" id="dnInfo"></p>
+  <button class="primary" id="dnSave">儲存</button>
 </dialog>
 
 <dialog id="dlgAsk" role="alertdialog" aria-labelledby="askMsg"><p id="askMsg"></p>
