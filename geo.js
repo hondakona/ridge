@@ -24,7 +24,7 @@ export function parseGPX(text, fallbackName) {
   };
   const wpts = all(doc, 'wpt').map(el => {
     const p = point(el);
-    return p && { lon: p[0], lat: p[1], ele: p[2], name: child(el, 'name') || child(el, 'desc') || '航點' };
+    return p && { lon: p[0], lat: p[1], ele: p[2], name: child(el, 'name') || child(el, 'desc') || '航點', ...(child(el, 'name') && child(el, 'desc') && { note: child(el, 'desc') }), ...(child(el, 'type') && { type: child(el, 'type') }) };
   }).filter(Boolean);
   const lines = (el, seg, pt) => (seg ? all(el, seg) : [el])
     .map(s => all(s, pt).map(point).filter(Boolean)).filter(s => s.length > 1);

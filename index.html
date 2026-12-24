@@ -33,11 +33,23 @@
 <div class="bottom">
   <div class="fabs">
   <button id="btnRec" aria-label="記錄軌跡" hidden><i></i><span id="recTime"></span></button>
+  <button id="btnMark" aria-label="新增標記"><svg viewBox="0 0 24 24"><path d="M12 21.500s7-6.300 7-12a7 7 0 0 0-14 0c0 5.700 7 12 7 12zM12 6.500v6M9 9.500h6"/></svg></button>
   <button id="btnLocate" aria-label="定位"><svg viewBox="0 0 24 24"><path d="M21 3 3 10.500l7.500 3L13.500 21z"/></svg></button>
   </div>
   <section id="sheet">
     <div class="bar"><p id="status" role="status"></p><button id="btnSheet" aria-expanded="true" aria-label="收起面板"><span>收起</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button></div>
+    <div id="planBox" hidden>
+      <div class="nums">
+        <div><b id="qLen">–</b><span>總距離</span></div>
+        <div class="ud"><p><b id="qUp">–</b><span>總爬升</span></p><p><b id="qDown">–</b><span>總下降</span></p></div>
+        <div id="qPace" class="pace"><b id="qTime">–</b><span id="qTimeL">估時</span></div>
+      </div>
+      <p id="qWarn" hidden></p>
+      <div class="planrow"><div class="seg" id="qMode"><button data-m="trail">沿步道</button><button data-m="line">直線</button></div><button id="qUndo">復原</button><button id="qBack">回起點</button></div>
+      <div class="planrow"><button id="qCancel" class="danger">取消</button><button id="qSave" class="primary">儲存路線</button></div>
+    </div>
     <div id="nav" hidden>
+      <div id="dayBar" role="tablist" aria-label="分天行程" hidden></div>
       <div class="nums">
         <div><b id="nLeft">–</b><span id="lLeft">剩餘距離</span></div>
         <div class="ud"><p><b id="nUp">–</b><span id="lUp">剩餘爬升</span></p><p><b id="nDown">–</b><span id="lDown">剩餘下降</span></p></div>
@@ -45,20 +57,22 @@
       </div>
       <div class="ph"><button id="btnProfile" aria-expanded="true" aria-controls="profile">高度剖面<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
         <span id="pInfo"></span>
+        <button id="btnDays">分天</button>
         <button id="btnPick">選兩點</button>
         <button id="grip" role="slider" aria-label="調整高度剖面的高度" aria-orientation="vertical" aria-valuemin="38" aria-valuemax="300"><svg viewBox="0 0 24 24"><path d="M12 3v18M8 7l4-4 4 4M8 17l4 4 4-4"/></svg></button></div>
       <canvas id="profile" aria-label="高度剖面，左右滑動可查看各點"></canvas>
       <p id="noEle" hidden>這條軌跡沒有高度資料。匯入高程檔後會自動補上。</p>
     </div>
-    <div id="spot" hidden><button id="spotText"></button><button id="spotX" aria-label="清除點選處">✕</button></div>
+    <div id="spot" hidden><button id="spotText"></button><button id="spotMark">加標記</button><button id="spotX" aria-label="清除點選處">✕</button></div>
     <button id="coord" hidden></button>
   </section>
 </div>
 
 <dialog id="dlgTracks"><header><h2>選擇軌跡</h2><button data-close>完成</button></header>
-  <div class="seg" id="tabs" role="tablist"><button role="tab" data-t="mine">我的軌跡</button><button role="tab" data-t="b1">百岳</button><button role="tab" data-t="b2">百岳2</button></div>
+  <div class="seg" id="tabs" role="tablist"><button role="tab" data-t="mine">我的軌跡</button><button role="tab" data-t="b1">百岳</button><button role="tab" data-t="b2">百岳2</button><button role="tab" data-t="mk">標記</button></div>
   <section id="tab-mine">
     <button class="primary" data-import>匯入 GPX</button>
+    <button class="second" id="planNew">在地圖上規劃新路線</button>
     <div id="trackList"></div>
     <h3>到其他網站找實走 GPX</h3>
     <p class="hint">在網站上登入並下載 GPX 後，回到這裡匯入。</p>
@@ -80,6 +94,41 @@
     <div id="b2List"></div>
     <details id="b2Miss"><summary>還沒有軌跡的百岳</summary><p class="hint" id="b2MissText"></p></details>
   </section>
+  <section id="tab-mk">
+    <p class="hint">在地圖上點一個位置，再按右下角的標記圖示。沒有點位置時，會標在你目前的位置。</p>
+    <label class="row">在地圖上顯示標記<input type="checkbox" id="mkShow"></label>
+    <div id="mkList"></div>
+    <button class="second" id="mkExport">匯出全部標記（GPX）</button>
+    <p class="hint">標記只存在這支手機。匯出軌跡時，路線旁 200 公尺內的標記會一起匯出。</p>
+  </section>
+</dialog>
+
+<dialog id="dlgMark"><header><h2 id="mkTitle">新增標記</h2><button data-close>取消</button></header>
+  <p class="hint" id="mkWhere"></p>
+  <div id="mkTypes" role="radiogroup" aria-label="標記種類"></div>
+  <label class="field">名稱<input id="mkName" autocomplete="off" maxlength="40"></label>
+  <label class="field">備註<textarea id="mkNote" rows="2" maxlength="500" placeholder="例如：水量小，雨後才有"></textarea></label>
+  <button class="primary" id="mkSave">儲存標記</button>
+  <button class="danger" id="mkDel">刪除標記</button>
+</dialog>
+
+<dialog id="dlgPlan"><header><h2>儲存路線</h2><button data-close>取消</button></header>
+  <label class="field">路線名稱<input id="plName" autocomplete="off" maxlength="60"></label>
+  <p class="hint" id="plInfo"></p>
+  <button class="primary" id="plSave">儲存並開始使用</button>
+</dialog>
+
+<dialog id="dlgDays"><header><h2>分天行程</h2><button data-close>完成</button></header>
+  <p id="dyInfo" class="hint"></p>
+  <div class="row"><span>總天數</span><span class="step"><button id="dyLess" aria-label="減少一天">−</button><b id="dyN">2</b><button id="dyMore" aria-label="增加一天">＋</button></span></div>
+  <button class="primary" id="dyAuto">自動分配</button>
+  <div id="dyList"></div>
+  <button class="second" id="dyPick">在地圖上點選過夜點</button>
+  <h3>沿線可以過夜的地點</h3>
+  <p class="hint">勾選要過夜的地點。資料取自地圖和你的標記，不代表目前開放，請先申請山屋或營地。</p>
+  <div id="dyCamps"></div>
+  <p class="hint" id="dyPace"></p>
+  <button class="danger" id="dyClear">清除分天</button>
 </dialog>
 
 <dialog id="dlgRec"><header><h2>記錄軌跡</h2><button data-close>完成</button></header>
