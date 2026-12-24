@@ -1387,6 +1387,20 @@ async function addNight(ats) {
   if (ats.length > 1) toast(`路線會經過這裡 ${ats.length} 次，這次加在 ${(at / 1000).toFixed(1)} km 處`);
 }
 
+/* ---------- 避免整個網頁被放大 ---------- */
+// iPhone 會忽略 user-scalable=no，所以另外擋掉手勢。地圖自己的雙指縮放用的是觸控事件，不受影響
+for (const e of ['gesturestart', 'gesturechange']) document.addEventListener(e, x => x.preventDefault(), { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && !e.target.closest?.('#map') && e.cancelable) e.preventDefault(); }, { passive: false });
+// 萬一還是被放大（例如系統的輔助使用功能），自動縮回原來大小
+if (window.visualViewport) {
+  const meta = document.querySelector('meta[name=viewport]'), base = meta.content; let t;
+  const fix = () => { clearTimeout(t); t = setTimeout(() => {
+    if (visualViewport.scale < 1.05) return;
+    meta.content = base + ',minimum-scale=1'; requestAnimationFrame(() => setTimeout(() => { meta.content = base; window.scrollTo(0, 0); }, 60));
+  }, 350); };
+  visualViewport.addEventListener('resize', fix); addEventListener('pageshow', fix); document.addEventListener('focusout', fix);
+}
+
 /* ---------- 離線搜尋 ---------- */
 const PLACE = ['山頭', '山屋', '營地', '水源', '通訊點', '地名', '步道', '地點'];
 const plain = s => s.replace(/台/g, '臺').replace(/\s+/g, '').toLowerCase();
