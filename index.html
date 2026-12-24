@@ -135,13 +135,13 @@
   <p id="recInfo"></p>
   <button class="primary" id="recMain">開始記錄</button>
   <button class="second" id="recStop">結束並儲存</button>
-  <h3>偏離警示</h3>
+  <div id="alarmBox"><h3>偏離警示</h3>
   <label class="row">偏離選取的軌跡時發出聲音和震動<input type="checkbox" id="alarmOn"></label>
   <label class="row">偏離多遠才警示<select id="alarmLimit"><option value="50">50 公尺</option><option value="100">100 公尺</option><option value="200">200 公尺</option></select></label>
   <p class="hint" id="alarmHint"></p>
-  <button class="second" id="alarmTest">試聽警示音</button>
+  <button class="second" id="alarmTest">試聽警示音</button></div>
   <div id="batteryBox" class="warn"><p>手機的省電功能可能會在螢幕關閉後停止記錄。請允許「稜線」不受電池最佳化限制。</p><button class="second" id="askBattery">前往允許</button></div>
-  <p class="hint">記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。</p>
+  <p class="hint" id="recHint"></p>
 </dialog>
 
 <dialog id="dlgLayers"><header><h2>圖層</h2><button data-close>完成</button></header>

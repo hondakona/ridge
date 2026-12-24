@@ -1,5 +1,6 @@
 import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist } from './geo.js';
 import { Trails, campsNear } from './router.js';
+import { WebRecorder } from './recorder.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
 
 const native = window.RidgeNative || null;   // Android 版才有
@@ -548,7 +549,7 @@ function startGPS() {
     const c = p.coords;
     S.fix = { lon: c.longitude, lat: c.latitude, acc: c.accuracy, ele: c.altitude, eleAcc: c.altitudeAccuracy, time: Date.now(), course: c.speed > .8 ? c.heading : null };
     S.gpsErr = '';
-    match(); draw(); render();
+    web?.offer(S.fix); match(); draw(); render();
   }, e => {
     S.gpsErr = e.code === 1 ? '定位權限被拒絕。請到「設定 → 隱私權與安全性 → 定位服務」允許 Safari 網站' : e.code === 3 ? '還在搜尋衛星，請到開闊處稍候' : '目前無法定位';
     if (e.code === 1) { navigator.geolocation.clearWatch(S.watch); S.watch = null; setFollow(0); }
@@ -654,7 +655,7 @@ async function lockScreen() {
   try { lockObj = await navigator.wakeLock.request('screen'); return true; } catch { return false; }
 }
 $('btnAwake').onclick = async () => {
-  if (awake) { awake = false; native?.keepOn(false); lockObj?.release(); lockObj = null; toast('螢幕會照常自動關閉'); }
+  if (awake) { awake = false; native?.keepOn(false); lockObj?.release(); lockObj = null; if (!native && S.rec?.state === 'on') toast('螢幕會照常關閉。關閉後會停止記錄軌跡'); else toast('螢幕會照常自動關閉'); }
   else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
   else toast('無法保持螢幕開啟。iPhone 需要 iOS 18.4 以上，並關閉低耗電模式');
   $('btnAwake').setAttribute('aria-pressed', awake);
@@ -677,14 +678,35 @@ async function exportGPX(t) {
   const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 9000);
 }
 
-/* ---------- Android：背景記錄與偏離警示 ---------- */
+/* ---------- 記錄軌跡（Android 另有背景記錄與偏離警示） ---------- */
+const web = native ? null : new WebRecorder(() => setTimeout(() => S.booted && pullRec())), REC = native || web;
+let myLock = false;   // 螢幕是為了記錄才保持開啟的，結束時要還原
+async function recScreen(on) {
+  if (native) return;
+  if (!on) { if (myLock && awake) { awake = false; lockObj?.release(); lockObj = null; $('btnAwake').setAttribute('aria-pressed', false); } myLock = false; return; }
+  if (awake) return;
+  if (navigator.wakeLock && await lockScreen()) { awake = myLock = true; $('btnAwake').setAttribute('aria-pressed', true); }
+  else toast('這個瀏覽器無法保持螢幕開啟。請到手機設定把自動鎖定調到最長，否則螢幕關閉後會停止記錄');
+}
+if (web) {
+  web.onfail = () => toast('軌跡點沒有存成功，手機儲存空間可能不足');
+  let left = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (S.rec?.state !== 'on') return;
+    if (document.visibilityState === 'hidden') { left = Date.now(); return; }
+    const m = Math.round((Date.now() - left) / 60000);
+    if (left && m >= 1) toast(`剛才離開畫面 ${m} 分鐘，這段時間可能沒有記錄到`);
+  });
+  // 定位偶爾會無聲停住，記錄中超過一分鐘沒有新位置就重新啟動
+  setInterval(() => { if (S.rec?.state === 'on' && document.visibilityState === 'visible' && Date.now() - (S.fix?.time || 0) > 60000) startGPS(); }, 60000);
+}
 // 把選取的軌跡交給背景服務，螢幕關閉時由它比對
 function syncRoute() { native?.setRoute(JSON.stringify((current()?.segs || []).map(s => s.flatMap(p => [p[0], p[1]])))); }
 let ending = false;
 async function pullRec() {
-  S.rec = JSON.parse(native.recState());
+  S.rec = JSON.parse(REC.recState());
   if (S.rec.n < S.recPts.length) S.recPts = [];
-  if (S.rec.n > S.recPts.length) S.recPts.push(...JSON.parse(native.recPoints(S.recPts.length)));
+  if (S.rec.n > S.recPts.length) S.recPts.push(...JSON.parse(REC.recPoints(S.recPts.length)));
   if (ending && S.rec.state !== 'on') { ending = false; await saveRec(); }
   setData('rec', recData()); renderRec();
 }
@@ -692,32 +714,42 @@ async function saveRec() {
   const segs = recSegs().filter(s => s.length > 1), d = new Date(S.rec.start), two = n => String(n).padStart(2, '0');
   if (segs.length) {
     const t = { id: crypto.randomUUID(), name: `記錄 ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}${two(d.getMinutes())}`, segs, wpts: [], shown: true, added: Date.now(), cat: null };
-    await tracks.put(t); S.tracks.unshift(t); redrawTracks();
+    try { await fillEle(t); } catch (e) { console.error(e); }
+    try { await tracks.put(t); } catch { return toast('軌跡沒有存成功，手機儲存空間可能不足。記錄還保留著，清出空間後再按一次結束'); }
+    S.tracks.unshift(t); redrawTracks();
     toast('已存到「我的軌跡」', '查看', () => { $('toast').hidden = true; $('dlgRec').close(); activate(t.id, true); });
   } else toast('移動距離太短，沒有存下軌跡');
-  native.recDone(); S.rec = JSON.parse(native.recState()); S.recPts = [];
+  REC.recDone(); S.rec = JSON.parse(REC.recState()); S.recPts = []; recScreen(false);
 }
 function renderRec() {
-  const r = S.rec; if (!native || !r) return;
+  const r = S.rec; if (!r) return;
   const on = r.state === 'on', idle = r.state === 'idle', b = $('btnRec');
   b.hidden = false; b.className = on ? 'on' : idle ? '' : 'wait'; $('recTime').textContent = idle ? '' : clock(r.elapsed / 3.6e6);
   $('recInfo').textContent = idle ? '' : `${on ? '記錄中' : r.alive ? '已暫停' : '上次的記錄中斷了，已保留到中斷前'}：${km(r.dist).join(' ')}，${clock(r.elapsed / 3.6e6)}`;
   $('recMain').textContent = idle ? '開始記錄' : on ? '暫停' : '繼續記錄'; $('recStop').hidden = idle;
+  $('alarmBox').hidden = !native; $('recHint').textContent = native ? '記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。' : '網頁版只能在螢幕開著、停在這個畫面時記錄，開始後會自動保持螢幕開啟，比較耗電。鎖定螢幕或切到別的 App 時會中斷並留下缺口，不會補成直線。';
+  if (!native) return void ($('batteryBox').hidden = true);
   $('alarmOn').checked = r.alarm; $('alarmLimit').value = r.limit;
   $('alarmHint').textContent = !current()?.segs.length ? '還沒有選擇軌跡。先選一條軌跡，記錄時才會比對偏離。' : r.muted ? '手機的鬧鐘音量是 0，會聽不到警示音。請先把鬧鐘音量調高。' : `記錄時會比對「${current().name}」。警示音使用鬧鐘音量，靜音模式也會響。`;
   $('batteryBox').hidden = native.batteryOk();
 }
+$('btnRec').onclick = () => { pullRec(); show('dlgRec'); };
+$('recMain').onclick = async () => {
+  const s = S.rec.state;
+  if (s === 'on') return REC.recPause();
+  if (!native) { startCompass(); recScreen(true); if (S.watch == null) startGPS(); kv.set('gps', true); navigator.storage?.persist?.(); }
+  if (s !== 'idle') return REC.recResume();
+  S.recPts = [];
+  if (await REC.recStart() === false) return toast('另一個分頁正在記錄，請回到那個分頁操作');
+  if (native) S.watch = 1; else { $('dlgRec').close(); if (S.fix && Date.now() - S.fix.time < 5000) web.offer(S.fix); }
+  setFollow(1); draw();
+};
+$('recStop').onclick = async () => { if (await ask('結束並儲存這次的記錄？', '結束並儲存')) { ending = true; S.rec.state === 'on' || S.rec.alive ? REC.recStop() : pullRec(); } };
+setInterval(() => { if (S.rec?.state === 'on') pullRec(); }, 10000);
 if (native) {
-  $('btnRec').onclick = () => { pullRec(); show('dlgRec'); };
-  $('recMain').onclick = () => {
-    const s = S.rec.state;
-    if (s === 'on') native.recPause(); else if (s === 'idle') { S.recPts = []; native.recStart(); S.watch = 1; setFollow(1); } else native.recResume();
-  };
-  $('recStop').onclick = async () => { if (await ask('結束並儲存這次的記錄？', '結束並儲存')) { ending = true; S.rec.state === 'on' || S.rec.alive ? native.recStop() : pullRec(); } };
   $('alarmOn').onchange = $('alarmLimit').onchange = () => { native.setAlarm($('alarmOn').checked, +$('alarmLimit').value); pullRec(); };
   $('alarmTest').onclick = () => native.testAlarm();
   $('askBattery').onclick = () => native.askBattery();
-  setInterval(() => { if (S.rec?.state === 'on') pullRec(); }, 10000);
   window.__ridge = {
     fix(c) {
       S.fix = { lon: c.lon, lat: c.lat, acc: c.acc, ele: c.ele, time: Date.now(), course: c.speed > .8 ? c.course : null };
@@ -1313,8 +1345,10 @@ async function registerSW() {
   }
   S.booted = true;
   render(); drawCompass();
-  if (native) { syncRoute(); pullRec(); }
-  if (await kv.get('gps').catch(() => 0)) startGPS();
+  if (native) syncRoute();
+  else try { if (await web.load()) { recScreen(true); startGPS(); toast('已接續剛才的記錄，中斷的時段會留下缺口'); } } catch (e) { console.error(e); }
+  pullRec();
+  if (S.watch == null && await kv.get('gps').catch(() => 0)) startGPS();
   await renderChecks();
 })();
 window.ridge = S;
