@@ -248,20 +248,40 @@ export function shortest(tracks, start, goals, limit) {
   });
 }
 
-// 同一天連走好幾條來回路線：前一條的回程和下一條的去程重疊時，在分岔的地方直接轉過去
-// 回傳接好的點列，以及每一條結束時的距離
+// 把一天裡的好幾段接起來：前一段的尾巴和下一段的開頭重疊時，在分岔的地方直接轉過去
+// 回傳接好的點列，以及每一段結束時的距離
 export function chain(list) {
-  let pts = list[0].map(p => [...p]); const joints = [];
+  const loop = p => dist(p[0], p.at(-1)) < 60;   // 從山屋出發又回來的路線，最遠點一定要走到，所以最多重疊到一半
+  let pts = list[0].map(p => [...p]), last = list[0]; const joints = [];
   for (const next of list.slice(1)) {
     const back = buildRoute({ segs: [[...pts].reverse()] }), go = buildRoute({ segs: [next] });
-    let k = 0, cut = 0;
-    for (let i = 1; i < next.length; i++) {
-      const c = passesAt(back, next[i], Math.max(-1, go.cum[i] * .9 - 60), go.cum[i] * 1.1 + 60)[0];
-      if (!c || c.off > 20 || c.at < cut - 5) break;
-      k = i; cut = c.at;
+    const most = loop(next) ? go.length / 2 + 1 : go.length, far = loop(last) ? buildRoute({ segs: [last] }).length / 2 + 1 : back.length;
+    let k = 0, cut = 0, miss = 0;
+    for (let i = 1; i < next.length && go.cum[i] <= most && miss < 3; i++) {
+      // 照走過的距離推算下一點應該在哪裡，附近有好幾個可能時取最接近的（步道常有之字形）
+      const want = cut + go.cum[i] - go.cum[k], slack = 40 + (want - cut) * .15;
+      const c = passesAt(back, next[i], Math.max(-1, Math.max(cut, want - slack)), want + slack).filter(c => c.off < 20).sort((a, b) => Math.abs(a.at - want) - Math.abs(b.at - want))[0];
+      if (!c || c.at > far) { miss++; continue; }
+      k = i; cut = c.at; miss = 0;
     }
     pts = part(back, back.length, cut); joints.push(buildRoute({ segs: [pts] }).length);
-    pts.push(...next.slice(k).map(p => [...p]));
+    pts.push(...next.slice(k).map(p => [...p])); last = next;
   }
   return { pts, ends: [...joints, buildRoute({ segs: [pts] }).length] };
+}
+
+// 把一條從山屋出發的路線 add 併進當天的路線 day。
+// 原路來回的，從當天路線上離目的地最近的岔路口轉進去再出來；環狀的則接在頭尾
+export function weave(day, add) {
+  const D = buildRoute({ segs: [day] }), A = buildRoute({ segs: [add] }), half = A.length / 2;
+  const back = [.1, .25, .4, .48].every(f => { const p = atDistance(A, A.length * f), q = atDistance(A, A.length * (1 - f)); return dist([p.lon, p.lat], [q.lon, q.lat]) < 30; });
+  if (!back) return dist(day.at(-1), add[0]) < 300 ? chain([day, add]).pts : chain([add, day]).pts;
+  const out = part(A, 0, half), hit = p => { const c = passesAt(D, p).filter(c => c.off < 25); return c.length ? { off: Math.min(...c.map(x => x.off)), at: c.at(-1).at } : null; };
+  let i = out.length - 1, h = hit(out[i]);
+  while (i > 0 && !h) h = hit(out[--i]);
+  if (!h) return chain([day, add]).pts;
+  for (let n; i > 0 && (n = hit(out[i - 1])) && dist(out[i], out[i - 1]) < (h.off - n.off) * 3;) { h = n; i--; }
+  const spur = out.slice(i);
+  if (spur.length < 2) return day.map(p => [...p]);   // 本來就會經過
+  return [...part(D, 0, h.at), ...spur.map(p => [...p]), ...[...spur].reverse().slice(1).map(p => [...p]), ...part(D, h.at, D.length)];
 }
