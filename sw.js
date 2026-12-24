@@ -1,5 +1,5 @@
 // 每次改動程式都要更新這個版本號，手機才會抓新版
-const V = 'ridge-1.12.0';
+const V = 'ridge-1.12.1';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'geo.js', 'router.js', 'recorder.js', 'store.js', 'routes.json', 'import-worker.js', 'manifest.webmanifest',
   'vendor/maplibre-gl.js', 'vendor/maplibre-gl.css', 'vendor/pmtiles.js', 'vendor/fflate.js',
   'style/style.json', 'style/paper.json',

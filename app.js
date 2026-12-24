@@ -683,7 +683,7 @@ const web = native ? null : new WebRecorder(() => setTimeout(() => S.booted && p
 let myLock = false;   // 螢幕是為了記錄才保持開啟的，結束時要還原
 async function recScreen(on) {
   if (native) return;
-  if (!on) { if (myLock && awake) $('btnAwake').onclick(); myLock = false; return; }
+  if (!on) { if (myLock && awake) { awake = false; lockObj?.release(); lockObj = null; $('btnAwake').setAttribute('aria-pressed', false); } myLock = false; return; }
   if (awake) return;
   if (navigator.wakeLock && await lockScreen()) { awake = myLock = true; $('btnAwake').setAttribute('aria-pressed', true); }
   else toast('這個瀏覽器無法保持螢幕開啟。請到手機設定把自動鎖定調到最長，否則螢幕關閉後會停止記錄');
