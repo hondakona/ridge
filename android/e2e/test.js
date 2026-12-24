@@ -24,6 +24,17 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   console.log('webview', await pg.evaluate('navigator.userAgent'));
   shot('a1'); ok('路線已預存', await pg.evaluate("ridge.tracks.filter(t=>t.baiyue).length") === 42);
   const tapText = (sel) => pg.evaluate(s => document.querySelector(s).click(), sel);
+  // 多日行程（內建路線，不需要地圖）
+  {
+    const has = (s, t) => pg.evaluate(([s, t]) => { [...document.querySelectorAll(s)].find(x => x.textContent.includes(t)).click(); }, [s, t]);
+    await tapText('#btnTracks'); await tapText('#tabs [data-t=b1]'); await has('#routeList strong', '玉山前五峰'); await zz(1500);
+    await tapText('#btnDays'); await zz(500); await tapText('#dyAuto'); await zz(1500); await has('#dyList button', '多住一晚'); await zz(1000);
+    await pg.evaluate("document.querySelector('#sdList .item').click()"); await zz(2500); if (await pg.evaluate("document.querySelector('#dlgAsk').open")) { await tapText('#askNo'); await zz(500); }
+    ok('多日行程', await pg.evaluate("ridge.tracks[0].combo&&ridge.tracks[0].days.length") === 2, await pg.evaluate("document.querySelector('#dyList').innerText.replace(/\\n/g,' ')")); shot('d1');
+    await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())"); await pg.evaluate("document.querySelectorAll('#dayBar button')[2].click()"); await zz(2500); ok('選 D2', await pg.evaluate('ridge.day') === 2); shot('d2');
+    await tapText('#btnSearch'); await pg.evaluate("(()=>{const q=document.querySelector('#sq');q.value='南湖';q.oninput()})()"); await zz(500); ok('搜尋百岳', await pg.evaluate("document.querySelectorAll('#sList .item').length") >= 2); shot('d3');
+    await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  }
   // 真正的高程檔與魯地圖
   for (const [btn, kind, t] of [['#dlDem', 'dem', 240], ['#dlMap', 'map', 700]]) {
     await tapText('#btnOffline'); await zz(300); await tapText(btn);
