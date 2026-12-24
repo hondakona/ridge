@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, chain } from './geo.js';
 import { Trails, campsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
@@ -1057,7 +1057,7 @@ function flipExtras(t) {
   if (!t.days?.length && !t.trips?.length && !t.sides?.length) return;
   const len = buildRoute(t).length, flip = l => l.map(d => ({ ...d, at: len - d.at })).reverse();
   if (t.days) t.days = flip(t.days);
-  if (t.sides) t.sides = t.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from })).reverse();
+  if (t.sides) t.sides = t.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
   if (t.trips) t.trips = t.trips.map(x => ({ ...x, days: flip(x.days) }));
 }
 
@@ -1208,15 +1208,47 @@ async function putCombo(segs, list, sides) {
   await activate(n.id); openDays();
   return first ? n.name : true;
 }
+// 同一天、連在一起的當日路線
+function runOf(s) {
+  const all = current().sides || [], split = v => days().some(d => Math.abs(d.at - v) < 1), run = [s];
+  for (let x = s; !split(x.from) && (x = all.find(y => y !== x && Math.abs(y.to - x.from) < 1 && !run.includes(y)));) run.unshift(x);
+  for (let x = s; !split(x.to) && (x = all.find(y => y !== x && Math.abs(y.from - x.to) < 1 && !run.includes(y)));) run.push(x);
+  return run;
+}
+const fullPts = s => s.pts || part(S.route, s.from, s.to);
+// 把 run（可以是空的，此時位置是 at）換成 list 裡的路線，後面的行程跟著移動
+function rebuild(run, at, list, how) {
+  const r = S.route, from = run[0]?.from ?? at, to = run.at(-1)?.to ?? at, c = list.length ? chain(list.map(x => x.pts)) : { pts: [], ends: [] };
+  const segs = replacePart(r, from, to, c.pts), delta = buildRoute({ segs }).length - r.length, end = to + delta, edge = from + (how === 'end' && !run.length ? -.5 : .5);
+  const made = list.map((x, i) => ({ name: x.name, pts: x.pts, from: i ? from + c.ends[i - 1] : from, to: i === list.length - 1 ? end : from + c.ends[i] }));
+  return { segs, end, days: days().map(d => ({ ...d, at: d.at > edge ? d.at + delta : d.at })),
+    sides: [...(current().sides || []).filter(s => !run.includes(s)).map(s => s.from > to - .5 ? { ...s, from: s.from + delta, to: s.to + delta } : s), ...made] };
+}
 // how：night 多住一晚；end 當天抵達後再走；start 最後一天出發前先走
 async function addSide(at, name, pts, how) {
-  const r = S.route, segs = replacePart(r, at, at, pts), len = buildRoute({ segs }).length - r.length, d = days(), here = d.find(x => Math.abs(x.at - at) < 1);
-  const move = v => v > at + (how === 'end' ? -.5 : .5) ? v + len : v;
-  const list = d.map(x => ({ ...x, at: move(x.at) })); if (how === 'night') list.push({ at: at + len, name: here.name });
-  const made = await putCombo(segs, list, [...(current().sides || []).map(s => s.from > at - .5 ? { ...s, from: s.from + len, to: s.to + len } : s), { from: at, to: at + len, name }]);
+  const here = days().find(x => Math.abs(x.at - at) < 1), all = current().sides || [];
+  const beside = how === 'end' ? all.find(s => Math.abs(s.to - at) < 1) : how === 'start' ? all.find(s => Math.abs(s.from - at) < 1) : null, run = beside ? runOf(beside) : [];
+  const n = rebuild(run, at, [...run.map(s => ({ name: s.name, pts: fullPts(s) })), { name, pts }], how);
+  if (how === 'night') n.days.push({ at: n.end, name: here.name });
+  const made = await putCombo(n.segs, n.days, n.sides);
   if (!made) return;
   toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : `已加入「${name}」`);
   if (how === 'night') await askDetour();
+}
+async function dropSide(s) {
+  const at = v => days().some(d => Math.abs(d.at - v) < 1), run = runOf(s), whole = run.length === 1 && at(s.from) && at(s.to);   // 整天只有這一條
+  if (!await ask(whole ? `移除「${s.name}」這一天？` : `移除「${s.name}」？其他路線會保留。`, '移除', true)) return;
+  const n = rebuild(run, s.from, run.filter(x => x !== s).map(x => ({ name: x.name, pts: fullPts(x) })));
+  if (whole) { const i = days().findIndex(d => Math.abs(d.at - s.to) < 1); n.days.splice(i, 1); }
+  await putCombo(n.segs, n.days, n.sides);
+}
+// 舊版存的行程，同一天的路線之間會先回山屋；開啟時改接成在岔路口直接轉
+async function straighten() {
+  const s = (current()?.sides || []).find(x => !x.pts && runOf(x).length > 1); if (!s) return false;
+  const run = runOf(s), was = S.route.length, n = rebuild(run, s.from, run.map(x => ({ name: x.name, pts: fullPts(x) })));
+  if (!await putCombo(n.segs, n.days, n.sides)) return false;
+  const less = was - S.route.length; if (less > 50) toast(`${run.map(x => x.name).join('＋')}：已改成在岔路口直接轉，少走 ${km(less).join(' ')}`);
+  return true;
 }
 // 原本的軌跡離開山屋後，又繞回同一個山屋才繼續走。回傳繞行的範圍，沒有就回傳 null
 function detour(i) {
@@ -1242,13 +1274,6 @@ async function askDetour() {
     t.keepDetour = true; await tracks.put(t); return;
   }
 }
-async function dropSide(s) {
-  const at = v => days().some(d => Math.abs(d.at - v) < 1), whole = at(s.from) && at(s.to);   // 整天只有這一條
-  if (!await ask(whole ? `移除「${s.name}」這一天？` : `移除「${s.name}」？其他路線會保留。`, '移除', true)) return;
-  const len = s.to - s.from, r = S.route, move = v => v > s.from + 1 ? v - len : v;
-  await putCombo(replacePart(r, s.from, s.to, []), days().filter(d => !whole || Math.abs(d.at - s.to) > 1).map(d => ({ ...d, at: move(d.at) })),
-    current().sides.filter(x => x !== s).map(x => x.from > s.from ? { ...x, from: x.from - len, to: x.to - len } : x));
-}
 $('dyDown').onclick = async () => {
   const r = S.route, end = r.length, near = (await camps()).filter(c => end - c.at < 500).at(-1), p = r.pts.at(-1);
   const hut = near?.name || S.marks.find(m => ['營地', '山屋'].includes(m.type) && dist(p, [m.lon, m.lat]) < 300)?.name || current().wpts.find(w => dist(p, [w.lon, w.lat]) < 300)?.name || '折返點';
@@ -1260,7 +1285,7 @@ let sideAt = null;
 function openSide(d, how) {
   const a = atDistance(S.route, d.at), p = [a.lon, a.lat]; sideAt = { id: S.active, at: d.at, name: d.name, p, how };
   $('sdTitle').textContent = how === 'night' ? '多住一晚' : '同一天走別條路線';
-  $('sdInfo').textContent = how === 'night' ? `從${d.name}出發，當天返回。原本接下來的行程會往後延一天。` : how === 'end' ? `當天走完原本的路線、回到${d.name}後，再從${d.name}出發並返回。天數不變。` : `最後一天先從${d.name}出發走這條路線，返回後再走原本的行程。天數不變。`;
+  $('sdInfo').textContent = how === 'night' ? `從${d.name}出發，當天返回。原本接下來的行程會往後延一天。` : how === 'end' ? ((current().sides || []).some(s => Math.abs(s.to - d.at) < 1) ? `接在當天的路線後面，會在岔路口直接轉過去，不必先回${d.name}。天數不變。` : `當天抵達${d.name}後，再出發走這條路線並返回。天數不變。`) : `最後一天先從${d.name}出發走這條路線，返回後再走原本的行程。天數不變。`;
   const list = sideChoices(p);
   $('sdList').replaceChildren(...list.map(o => {
     const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('span');
@@ -1308,7 +1333,9 @@ async function planSide() {
   S.plan = null; planned();
   await addSide(s.at, name, back ? [...pts, ...[...pts].reverse()] : pts, s.how);
 }
-const openDays = $('btnDays').onclick = () => { wantDays = Math.max(2, days().length + 1); $('dyCamps').textContent = ''; renderDays(); show('dlgDays'); };
+const openDays = $('btnDays').onclick = async () => {
+  if (await straighten()) return;
+  wantDays = Math.max(2, days().length + 1); $('dyCamps').textContent = ''; renderDays(); show('dlgDays'); };
 $('dyLess').onclick = () => { wantDays = Math.max(2, wantDays - 1); $('dyN').textContent = wantDays; };
 $('dyMore').onclick = () => { wantDays = Math.min(15, wantDays + 1); $('dyN').textContent = wantDays; };
 $('dyAuto').onclick = async () => {

@@ -247,3 +247,21 @@ export function shortest(tracks, start, goals, limit) {
     return out.reverse();
   });
 }
+
+// 同一天連走好幾條來回路線：前一條的回程和下一條的去程重疊時，在分岔的地方直接轉過去
+// 回傳接好的點列，以及每一條結束時的距離
+export function chain(list) {
+  let pts = list[0].map(p => [...p]); const joints = [];
+  for (const next of list.slice(1)) {
+    const back = buildRoute({ segs: [[...pts].reverse()] }), go = buildRoute({ segs: [next] });
+    let k = 0, cut = 0;
+    for (let i = 1; i < next.length; i++) {
+      const c = passesAt(back, next[i], Math.max(-1, go.cum[i] * .9 - 60), go.cum[i] * 1.1 + 60)[0];
+      if (!c || c.off > 20 || c.at < cut - 5) break;
+      k = i; cut = c.at;
+    }
+    pts = part(back, back.length, cut); joints.push(buildRoute({ segs: [pts] }).length);
+    pts.push(...next.slice(k).map(p => [...p]));
+  }
+  return { pts, ends: [...joints, buildRoute({ segs: [pts] }).length] };
+}
