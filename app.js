@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist } from './geo.js';
+import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
 import { Trails, campsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
@@ -16,11 +16,11 @@ const DECLINATION = -4.7;  // 台灣磁偏角，手機羅盤給的是磁北
 const S = {
   map: null, files: {}, meta: {}, pm: {}, styles: {}, theme: 'style', layers: {}, pack: null,
   tracks: [], active: null, route: null, at: null, fix: null, heading: null, follow: 0, inspect: null, watch: null, ready: false, profile: true, profileH: 38, sizing: false, range: null, pick: null, pace: 1, tab: null, importTo: null, open: true, spot: null, rec: null, recPts: [],
-  marks: [], showMarks: true, plan: null, day: null, dayPick: false,
+  marks: [], showMarks: true, recLock: true, plan: null, day: null, dayPick: false,
 };
 
 /* ---------- 小工具 ---------- */
-const topDialog = () => ['dlgAsk', 'dlgDayName'].map($).find(d => d.open) || document.querySelector('dialog[open]');
+const topDialog = () => ['dlgAsk', 'dlgDayName', 'dlgSide'].map($).find(d => d.open) || document.querySelector('dialog[open]');
 let toastT;
 function toast(msg, action, fn) {
   const t = $('toast');
@@ -45,8 +45,8 @@ document.querySelectorAll('dialog').forEach(d => {
 });
 
 // 自己畫的確認視窗。有些手機瀏覽器（例如 iPhone 的 Brave）會擋掉內建的 confirm()，按了刪除卻沒反應
-function ask(msg, yes, danger) {
-  const d = $('dlgAsk'); $('askMsg').textContent = msg; $('askYes').textContent = yes; $('askYes').className = danger ? 'primary red' : 'primary';
+function ask(msg, yes, danger, no = '取消') {
+  const d = $('dlgAsk'); $('askNo').textContent = no; $('askMsg').textContent = msg; $('askYes').textContent = yes; $('askYes').className = danger ? 'primary red' : 'primary';
   return new Promise(ok => {
     let v = false;
     $('askYes').onclick = () => { v = true; d.close(); };
@@ -127,8 +127,8 @@ async function buildStyle() {
     { id: 'x-ocase', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(3, 5.5), 'line-opacity': .6 } },
     { id: 'x-others', type: 'line', source: 'others', layout: round, paint: { 'line-color': '#e4ff00', 'line-width': w(1.5, 3) } },
     { id: 'x-range', type: 'line', source: 'range', filter: ['==', '$type', 'LineString'], layout: round, paint: { 'line-color': '#0b62d6', 'line-width': w(12, 19), 'line-opacity': .8 } },
-    { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11) } },
-    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', '#e4ff00'], 'line-width': w(4, 7) } },
+    { id: 'x-case', type: 'line', source: 'active', layout: round, paint: { 'line-color': '#17241f', 'line-width': w(6.5, 11), 'line-opacity': ['match', ['get', 'part'], 'other', .25, 1] } },
+    { id: 'x-line', type: 'line', source: 'active', layout: round, paint: { 'line-color': ['match', ['get', 'part'], 'done', '#a3a86a', 'other', '#8f9678', '#e4ff00'], 'line-width': w(4, 7), 'line-opacity': ['match', ['get', 'part'], 'other', .45, 1] } },
     { id: 'x-recc', type: 'line', source: 'rec', layout: round, paint: { 'line-color': '#fff', 'line-width': w(4.5, 7) } },
     { id: 'x-rec', type: 'line', source: 'rec', layout: round, paint: { 'line-color': '#e0261b', 'line-width': w(2.5, 4) } },
     { id: 'x-planc', type: 'line', source: 'plan', filter: ['==', '$type', 'LineString'], layout: round, paint: { 'line-color': '#fff', 'line-width': w(6, 10) } },
@@ -157,23 +157,30 @@ const current = () => S.tracks.find(t => t.id === S.active);
 function activeData() {
   const r = S.route;
   if (!r) return FC([]);
-  const parts = { done: [], todo: [] };
+  // 選了某一天時，其他天的路線另外標成 other，畫得比較淡
+  const parts = { other: [], done: [], todo: [] }, [lo, hi] = S.day ? S.range : [-1, Infinity];
   const cut = S.at ? S.at.i : 0;
   let seg = null, kind = null;
   r.pts.forEach((p, i) => {
-    const k = i < cut ? 'done' : 'todo';
+    const k = r.cum[i] < lo - .5 || r.cum[i] > hi + .5 ? 'other' : i < cut ? 'done' : 'todo';
     if (r.brk[i] || !seg) { seg = [p]; kind = k; parts[k].push(seg); return; }
     if (k !== kind) {
-      const a = atDistance(r, S.at.at), m = [a.lon, a.lat];
+      const edge = k !== 'other' && kind !== 'other' ? S.at.at : Math.abs(r.cum[i] - lo) < Math.abs(r.cum[i] - hi) ? lo : hi;
+      const a = atDistance(r, edge), m = [a.lon, a.lat];
       seg.push(m); seg = [m]; kind = k; parts[k].push(seg);
     }
     seg.push(p);
   });
-  return FC(['done', 'todo'].map(k => line(parts[k].filter(s => s.length > 1), { part: k })).filter(f => f.geometry.coordinates.length));
+  return FC(['other', 'done', 'todo'].map(k => line(parts[k].filter(s => s.length > 1), { part: k })).filter(f => f.geometry.coordinates.length));
 }
 const dot = (p, props = {}) => ({ type: 'Feature', properties: props, geometry: { type: 'Point', coordinates: [p[0], p[1]] } });
 const wptData = () => FC([...S.tracks.filter(t => t.shown || t.id === S.active).flatMap(t => t.wpts.map(w => dot([w.lon, w.lat], { name: w.name }))),
-  ...(S.route ? days().map((d, i) => { const a = atDistance(S.route, d.at); return dot([a.lon, a.lat], { name: `D${i + 1} 過夜 ${d.name}` }); }) : [])]);
+  ...nightSpots().map(x => dot(x.p, { name: `D${x.a}${x.b > x.a ? '–D' + x.b : ''} 過夜 ${x.name}` }))]);
+function nightSpots() {
+  const out = [];
+  if (S.route) days().forEach((d, i) => { const a = atDistance(S.route, d.at), p = [a.lon, a.lat], l = out.at(-1); if (l && dist(l.p, p) < 100) l.b = i + 1; else out.push({ p, a: i + 1, b: i + 1, name: d.name }); });
+  return out;
+}
 const markData = () => FC(S.showMarks ? S.marks.map(m => { const k = kind(m.type); return dot([m.lon, m.lat], { id: m.id, name: m.name, ch: k.ch, color: k.color }); }) : []);
 const planData = () => FC(!S.plan ? [] : [...S.plan.legs.map(l => ({ type: 'Feature', properties: { kind: l.straight ? 'line' : 'trail' }, geometry: { type: 'LineString', coordinates: l.pts.map(p => [p[0], p[1]]) } })),
   ...S.plan.via.map((p, i) => dot(p, { name: String(i + 1) }))]);
@@ -297,7 +304,7 @@ async function fillEle(t) {
 function trackInfo(t) {
   if (!t.segs.length) return `${t.wpts.length} 個航點`;
   const r = buildRoute(t), [d, u] = km(r.length);
-  return `${d} ${u}` + (r.max == null ? '，沒有高度資料' : `，爬升 ${Math.round(r.up.at(-1))} m，下降 ${Math.round(r.down.at(-1))} m${t.demEle ? '（高度取自高程檔）' : ''}`);
+  return (t.combo ? `多路線行程，${(t.days?.length || 0) + 1} 天，` : '') + `${d} ${u}` + (r.max == null ? '，沒有高度資料' : `，爬升 ${Math.round(r.up.at(-1))} m，下降 ${Math.round(r.down.at(-1))} m${t.demEle ? '（高度取自高程檔）' : ''}`);
 }
 function trackRow(t, info) {
   const on = t.id === S.active, d = document.createElement('div'); d.className = 'trk' + (on ? ' on' : '');
@@ -316,6 +323,10 @@ function trackRow(t, info) {
   } else acts.append(btn(t.shown ? '隱藏' : '疊加', async () => { t.shown = !t.shown; await tracks.put(t); redrawTracks(); renderTracks(); }));
   if (!t.baiyue && !on) acts.append(btn(t.cat === 'b2' ? '移到我的軌跡' : '移到百岳2', async () => {
     t.cat = t.cat === 'b2' ? null : 'b2'; if (t.cat) t.peaks ??= peaksOn(t); await tracks.put(t); renderTracks();
+  }));
+  if (!t.baiyue) acts.append(btn('改名', async () => {
+    const name = await askName('改名', t.name); if (!name || name === t.name) return;
+    t.name = name; await tracks.put(t); renderTracks(); render();
   }));
   if (t.plan) acts.append(btn('編輯路線', () => startPlan(t)));
   if (!t.baiyue && t.segs.length) acts.append(btn('匯出 GPX', () => exportGPX(t)));
@@ -560,7 +571,9 @@ function startGPS() {
 function match() {
   if (!S.route || !S.fix) { S.at = null; return; }
   // 離路線太遠時（例如還在家裡）不計算進度
-  const a = locate(S.route, [S.fix.lon, S.fix.lat], S.at?.at ?? lastProgress());
+  const one = S.day && current()?.combo, [lo, hi] = one ? S.range : [-1, Infinity];
+  let last = S.at?.at ?? lastProgress(); if (one && last != null && (last < lo || last > hi)) last = null;
+  const a = locate(S.route, [S.fix.lon, S.fix.lat], last, lo, hi);
   S.far = a?.off ?? null;
   S.at = a && a.off < 2000 ? a : null;
   if (S.at && S.at.off < OFF_ROUTE) try { localStorage.progress = JSON.stringify([S.active, S.at.at, Date.now()]); } catch {}
@@ -657,7 +670,7 @@ async function lockScreen() {
 }
 $('btnAwake').onclick = async () => {
   if (awake) { awake = false; native?.keepOn(false); lockObj?.release(); lockObj = null; if (!native && S.rec?.state === 'on') toast('螢幕會照常關閉。關閉後會停止記錄軌跡'); else toast('螢幕會照常自動關閉'); }
-  else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕會保持開啟，較耗電'); }
+  else if ((native || navigator.wakeLock) && await lockScreen()) { awake = true; toast('螢幕不會自動關閉，亮度不變'); }
   else toast('無法保持螢幕開啟。iPhone 需要 iOS 18.4 以上，並關閉低耗電模式');
   $('btnAwake').setAttribute('aria-pressed', awake);
 };
@@ -685,10 +698,20 @@ let myLock = false;   // 螢幕是為了記錄才保持開啟的，結束時要�
 async function recScreen(on) {
   if (native) return;
   if (!on) { if (myLock && awake) { awake = false; lockObj?.release(); lockObj = null; $('btnAwake').setAttribute('aria-pressed', false); } myLock = false; return; }
-  if (awake) return;
+  if (awake || !S.recLock) return;
   if (navigator.wakeLock && await lockScreen()) { awake = myLock = true; $('btnAwake').setAttribute('aria-pressed', true); }
   else toast('這個瀏覽器無法保持螢幕開啟。請到手機設定把自動鎖定調到最長，否則螢幕關閉後會停止記錄');
 }
+// 黑畫面：螢幕沒有關，所以記錄不會中斷，但不刺眼，OLED 螢幕也比較省電
+function renderDark() {
+  if ($('dark').hidden) return;
+  const r = S.rec; if (r?.state !== 'on') return void ($('dark').hidden = true);
+  const bad = $('status').classList.contains('bad'); $('dark').className = bad ? 'bad' : '';
+  $('darkText').textContent = `${clock(r.elapsed / 3.6e6)}　${km(r.dist).join(' ')}` + (bad ? `　${$('status').textContent}` : '');
+}
+$('recDark').onclick = () => { $('dlgRec').close(); $('dark').hidden = false; renderDark(); };
+$('dark').onclick = () => { $('dark').hidden = true; };
+$('recLock').onchange = e => { S.recLock = e.target.checked; kv.set('recLock', S.recLock); if (S.rec?.state === 'on') recScreen(S.recLock); renderRec(); };
 if (web) {
   web.onfail = () => toast('軌跡點沒有存成功，手機儲存空間可能不足');
   let left = 0;
@@ -702,7 +725,12 @@ if (web) {
   setInterval(() => { if (S.rec?.state === 'on' && document.visibilityState === 'visible' && Date.now() - (S.fix?.time || 0) > 60000) startGPS(); }, 60000);
 }
 // 把選取的軌跡交給背景服務，螢幕關閉時由它比對
-function syncRoute() { native?.setRoute(JSON.stringify((current()?.segs || []).map(s => s.flatMap(p => [p[0], p[1]])))); }
+// 多路線行程選了某一天時，背景的偏離警示也只跟當天的路線比對
+function syncRoute() {
+  if (!native) return;
+  const segs = S.day && S.range && current()?.combo ? [part(S.route, ...S.range)] : current()?.segs || [];
+  native.setRoute(JSON.stringify(segs.map(s => s.flatMap(p => [p[0], p[1]]))));
+}
 let ending = false;
 async function pullRec() {
   S.rec = JSON.parse(REC.recState());
@@ -728,7 +756,8 @@ function renderRec() {
   b.hidden = false; b.className = on ? 'on' : idle ? '' : 'wait'; $('recTime').textContent = idle ? '' : clock(r.elapsed / 3.6e6);
   $('recInfo').textContent = idle ? '' : `${on ? '記錄中' : r.alive ? '已暫停' : '上次的記錄中斷了，已保留到中斷前'}：${km(r.dist).join(' ')}，${clock(r.elapsed / 3.6e6)}`;
   $('recMain').textContent = idle ? '開始記錄' : on ? '暫停' : '繼續記錄'; $('recStop').hidden = idle;
-  $('alarmBox').hidden = !native; $('recHint').textContent = native ? '記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。' : '網頁版只能在螢幕開著、停在這個畫面時記錄，開始後會自動保持螢幕開啟，比較耗電。鎖定螢幕或切到別的 App 時會中斷並留下缺口，不會補成直線。';
+  $('alarmBox').hidden = !native; $('recHint').textContent = native ? '記錄中螢幕可以關閉。收不到衛星訊號或暫停的時段會留下缺口，不會補成直線。' : S.recLock ? '網頁版只能在螢幕開著、停在這個畫面時記錄。App 不會改變螢幕亮度，覺得太亮可以切換成黑畫面，記錄會繼續。鎖定螢幕或切到別的 App 時會中斷並留下缺口。' : '螢幕會照手機設定自動變暗、關閉。關閉後記錄會中斷並留下缺口，再打開畫面才會繼續。';
+  $('webBox').hidden = !!native; $('recLock').checked = S.recLock; $('recDark').hidden = !on; renderDark();
   if (!native) return void ($('batteryBox').hidden = true);
   $('alarmOn').checked = r.alarm; $('alarmLimit').value = r.limit;
   $('alarmHint').textContent = !current()?.segs.length ? '還沒有選擇軌跡。先選一條軌跡，記錄時才會比對偏離。' : r.muted ? '手機的鬧鐘音量是 0，會聽不到警示音。請先把鬧鐘音量調高。' : `記錄時會比對「${current().name}」。警示音使用鬧鐘音量，靜音模式也會響。`;
@@ -799,9 +828,9 @@ function tapMap(e) {
   setFollow(0); setData('cursor', cursorData()); render();
 }
 // 點在軌跡以外：從高程檔查那一點的海拔
-async function showSpot(lon, lat) {
+async function showSpot(lon, lat, name = '') {
   clearTimeout(inspectOff);
-  const spot = { lon, lat, ele: undefined };
+  const spot = { lon, lat, ele: undefined, name };
   S.spot = spot; S.inspect = null; setData('cursor', cursorData()); render();
   if (!S.pm.dem) return;
   let e = null;
@@ -823,7 +852,7 @@ function renderSpot() {
   const b = document.createElement('b');
   b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
   const away = S.fix ? `，直線 ${km(dist([S.fix.lon, S.fix.lat], [p.lon, p.lat])).join(' ')}` : '';
-  box.append('點選處高度 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
+  box.append(p.name ? p.name + ' ' : '點選處高度 ', b, away, document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`);
 }
 function addPick(ats) {
   if (!S.pick.length) S.pick = [ats[0]];
@@ -863,7 +892,7 @@ let editing = null;
 function openMark(m) {
   let from = '';
   if (!m) {
-    if (S.spot) { m = { lon: S.spot.lon, lat: S.spot.lat, ele: S.spot.ele ?? null }; from = '地圖上點選的位置'; }
+    if (S.spot) { m = { lon: S.spot.lon, lat: S.spot.lat, ele: S.spot.ele ?? null, name: S.spot.name }; from = '地圖上點選的位置'; }
     else if (S.inspect != null && S.route) { const a = atDistance(S.route, S.inspect); m = { lon: a.lon, lat: a.lat, ele: a.ele }; from = '軌跡上點選的位置'; }
     else if (S.fix) {
       const age = Math.round((Date.now() - S.fix.time) / 1000);
@@ -944,15 +973,16 @@ async function thicken(pts) {
   return lift(out);
 }
 async function lift(pts) { if (S.pm.dem) for (const p of pts) if (p[2] == null) p[2] = await demEle(p[0], p[1]); return pts; }
-async function startPlan(t) {
+async function startPlan(t, side) {
   if (!S.pm.map) { toast('規劃路線需要魯地圖，請先下載'); return $('btnOffline').click(); }
   if (S.plan?.via.length && !await ask('目前有規劃到一半的路線，要放棄並重新開始嗎？', '放棄並重新開始', true)) return;
   $('dlgTracks').close();
-  S.plan = { via: [], legs: [], mode: 'trail' };
+  S.plan = { via: [], legs: [], mode: 'trail', ...(side && { side }) };
   if (t) { S.plan = { ...structuredClone(t.plan), mode: 'trail', id: t.id, name: t.name }; for (const l of S.plan.legs) await lift(l.pts); if (S.active === t.id) await activate(null); t.shown = false; }
   S.spot = null; S.inspect = null; S.pick = null; S.dayPick = false; S.open = true; setFollow(0);
   redrawTracks(); planned();
   if (t) fitTrack(t);
+  if (side) { S.map.jumpTo({ center: side.p, zoom: Math.max(13, S.map.getZoom()) }); await addVia(side.p); }
 }
 $('planNew').onclick = () => startPlan();
 function planned() { setData('plan', planData()); render(); if (S.plan) kv.set('draft', { ...S.plan, busy: false }).catch(() => {}); else kv.del('draft').catch(() => {}); }
@@ -992,7 +1022,8 @@ $('qMode').querySelectorAll('button').forEach(b => { b.onclick = () => { S.plan.
 $('qCancel').onclick = async () => {
   if (S.plan.legs.length && !await ask(S.plan.id ? '放棄這次的修改？' : '放棄這條規劃中的路線？', '放棄', true)) return;
   planStop++; const t = S.tracks.find(x => x.id === S.plan.id); if (t) t.shown = true;
-  S.plan = null; planned(); redrawTracks();
+  const side = S.plan.side; S.plan = null; planned(); redrawTracks();
+  if (side && S.active === side.id) openDays();
 };
 $('qPace').onclick = () => $('cell3').classList.add('pace') || $('cell3').onclick();
 const planSeg = () => S.plan.legs.flatMap((l, i) => i ? l.pts.slice(1) : l.pts);
@@ -1006,9 +1037,12 @@ function renderPlan() {
   num('qTime', [r ? clock(r.est.at(-1) * PACES[S.pace][1]) : '–']); $('qTimeL').textContent = `估時・${PACES[S.pace][0]}`;
   const w = planWarn(p.legs); $('qWarn').hidden = !w; $('qWarn').textContent = w ? '其中 ' + w : '';
   $('qMode').querySelectorAll('button').forEach(b => { b.className = b.dataset.m === p.mode ? 'on' : ''; b.setAttribute('aria-pressed', b.dataset.m === p.mode); });
-  $('qUndo').disabled = !p.via.length; $('qUndo').textContent = p.busy ? '停止' : '復原'; $('qBack').disabled = p.via.length < 2 || p.busy; $('qSave').disabled = !r || p.busy;
+  if (p.side && r && dist(p.via[0], p.via.at(-1)) > 60) { $('qWarn').hidden = false; $('qWarn').textContent = [w && `其中 ${w}`, '儲存時會加上原路返回'].filter(Boolean).join('。'); }
+  $('qSave').textContent = p.side ? '加入行程' : '儲存路線'; $('qBack').textContent = p.side ? '回山屋' : '回起點';
+  $('qUndo').disabled = p.via.length < (p.side ? 2 : 1); $('qUndo').textContent = p.busy ? '停止' : '復原'; $('qBack').disabled = p.via.length < 2 || p.busy; $('qSave').disabled = !r || p.busy;
 }
-$('qSave').onclick = () => {
+$('qSave').onclick = async () => {
+  if (S.plan.side) return planSide();
   const d = new Date(), w = planWarn(S.plan.legs);
   $('plName').value = S.plan.name || `規劃 ${d.getMonth() + 1}月${d.getDate()}日`;
   $('plInfo').textContent = '路線依地圖上的步道計算，不代表目前開放或好走。' + (w ? `其中 ${w}。` : ''); show('dlgPlan');
@@ -1025,10 +1059,12 @@ $('plSave').onclick = async () => {
 // 反轉軌跡時，規劃點和過夜點也要跟著反過來
 function flipExtras(t) {
   if (t.plan) { t.plan.via.reverse(); t.plan.legs.reverse(); for (const l of t.plan.legs) l.pts.reverse(); }
-  if (!t.days?.length && !t.trips?.length) return;
+  if (!t.days?.length && !t.trips?.length && !t.sides?.length) return;
   const len = buildRoute(t).length, flip = l => l.map(d => ({ ...d, at: len - d.at })).reverse();
   if (t.days) t.days = flip(t.days);
+  if (t.sides) t.sides = t.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
   if (t.trips) t.trips = t.trips.map(x => ({ ...x, days: flip(x.days) }));
+  if (t.bases) t.bases = t.bases.map(s => ({ from: len - s.to, to: len - s.from, pts: [...s.pts].reverse() }));
 }
 
 /* ---------- 分天行程 ---------- */
@@ -1037,13 +1073,17 @@ function days() { const r = S.route; return r ? (current()?.days || []).filter(d
 const cuts = () => [0, ...days().map(d => d.at), S.route.length];
 function setDay(n) {
   clearTimeout(inspectOff);
-  const c = cuts(); S.day = n || null; S.range = n ? [c[n - 1], c[n]] : null; S.pick = null; S.inspect = null; S.spot = null;
+  const c = cuts(); S.day = n || null; S.range = n ? [c[n - 1], c[n]] : null;
+  if (current().combo) { S.at = null; match(); setData('active', activeData()); }
+  S.pick = null; S.inspect = null; S.spot = null;
   setData('cursor', cursorData()); setData('range', rangeData()); render();
   const b = new maplibregl.LngLatBounds(), [a, z] = S.range || [0, S.route.length];
   for (let i = 0; i <= 60; i++) { const p = atDistance(S.route, a + (z - a) * i / 60); b.extend([p.lon, p.lat]); }
   setFollow(0); S.map.stop(); S.pad(); S.map.fitBounds(b, { padding: { top: 40, bottom: 105, left: 40, right: 60 }, maxZoom: 15, duration: 600 });
 }
+let keptDay;
 function renderDayBar() {
+  if (S.booted && keptDay !== `${S.active}/${S.day}`) { keptDay = `${S.active}/${S.day}`; keepDay(); setData('active', activeData()); if (current()?.combo) syncRoute(); }
   const box = $('dayBar'), n = days().length; box.hidden = !n; if (!n) return;
   const key = `${S.active}/${n}/${S.day}`; if (box.dataset.k === key) return; box.dataset.k = key;
   box.replaceChildren(...['全程', ...Array.from({ length: n + 1 }, (_, i) => `D${i + 1}`)].map((s, i) => {
@@ -1058,27 +1098,50 @@ async function camps() {
   if (S.pm.map) try { raw.push(...(await campsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).map(c => ({ ...c, what: c.hut ? '山屋' : '營地' }))); } catch (e) { console.error(e); }
   const list = [];
   for (const c of raw) for (const p of passesAt(r, [c.lon, c.lat])) if (p.off < 250 && p.at > 300 && p.at < r.length - 300 && !list.some(x => x.name === c.name && Math.abs(x.at - p.at) < 200)) list.push({ at: p.at, name: c.name, what: c.what });
+  // 多路線行程：當日來回的路段裡不列
+  if (t.sides?.length) for (let i = list.length; i--;) if (t.sides.some(s => list[i].at > s.from - 200 && list[i].at < s.to + 200)) list.splice(i, 1);
   list.sort((a, b) => a.at - b.at);
   if (S.active === id) { camps.key = id; camps.list = list; }
   return list;
 }
+// 記住選了哪一天，重開後不用再選
+function keepDay() { try { if (S.day) localStorage.day = JSON.stringify([S.active, S.day]); else localStorage.removeItem('day'); } catch {} }
+function lastDay() {
+  try { const [id, n] = JSON.parse(localStorage.day), c = cuts(); if (id === S.active && n < c.length) { S.day = n; S.range = [c[n - 1], c[n]]; } } catch {}
+}
+const dayRoute = () => S.day && current()?.combo ? ` D${S.day} 路線` : '';
 let wantDays = 2;
 async function putDays(list) {
-  const t = current(); t.days = list.sort((a, b) => a.at - b.at); wantDays = Math.max(2, t.days.length + 1);
+  const t = current(); t.days = list.sort((a, b) => a.at - b.at);
+  wantDays = Math.max(2, t.days.length + 1);
   S.day = null; S.range = null; await tracks.put(t); redrawTracks(); render(); await renderDays();
 }
 async function renderDays() {
   const r = S.route, d = days(), c = cuts(), near = (a, b) => Math.abs(a - b) < 60, p = PACES[S.pace];
   $('dyInfo').textContent = `${current().name}，全程 ${km(r.length).join(' ')}`; $('dyN').textContent = wantDays;
+  const combo = !!current().combo, sides = current().sides || [], loopsOf = i => sides.filter(s => s.from > c[i] - 1 && s.to < c[i + 1] + 1);
   $('dyClear').hidden = $('dySave').hidden = $('dyList').hidden = !d.length; renderTrips();
+  $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = $('dySave').hidden = $('dySavedBox').hidden = true;
+  $('dyDown').hidden = dist(r.pts[0], r.pts.at(-1)) < 500;
   $('dyPace').textContent = `時間以「${p[0]}」腳程估計，不含休息。選一天之後，點估時可以切換腳程。`;
   $('dyList').replaceChildren(...(d.length ? c.slice(1).map((b, i) => {
     const v = between(r, c[i], b), el = document.createElement('div'), day = document.createElement('span'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     el.className = 'item'; day.className = 'day'; day.textContent = `D${i + 1}`;
-    n.textContent = `${i ? d[i - 1].name : '起點'} → ${d[i]?.name || '終點'}`;
-    s.textContent = `${km(v.km).join(' ')}` + (r.max == null ? '' : `，爬升 ${Math.round(v.up)} m，下降 ${Math.round(v.down)} m`) + `，約\u00a0${clock(v.est)}`;
+    const loops = loopsOf(i), only = loops.length && !(current().bases || []).some(s => s.from > c[i] - 1 && s.to < b + 1), names = loops.map(x => x.name).join('＋');
+    n.textContent = only ? names : `${i ? d[i - 1].name : '起點'} → ${d[i]?.name || '終點'}`;
+    s.textContent = (only ? `從${(d[i] || d[i - 1]).name}出發，當天返回。` : loops.length ? `加走 ${names}。` : '') + `${km(v.km).join(' ')}` + (r.max == null ? '' : `，爬升 ${Math.round(v.up)} m，下降 ${Math.round(v.down)} m`) + `，約\u00a0${clock(v.est)}`;
     t.append(n, s); el.append(day, t);
-    if (d[i]) { const x = document.createElement('button'); x.className = 'danger'; x.textContent = '移除'; x.onclick = () => putDays(d.filter((_, k) => k !== i)); el.append(x); }
+    const tops = baiyue ? peaksOn({ segs: [part(r, c[i], b)] }) || [] : [];
+    if (tops.length) { const p = document.createElement('small'); p.className = 'tops'; p.textContent = '百岳：' + tops.map(n => baiyue.peaks[n - 1][0]).join('、'); t.append(p); }
+    const acts = document.createElement('div'), link = (label, fn, cls = 'link') => { const x = document.createElement('button'); x.className = cls; x.textContent = label; x.onclick = fn; acts.append(x); };
+    acts.className = 'acts';
+    const turn = detour(i);
+    if (turn) { const w = document.createElement('small'); w.className = 'turn'; w.textContent = `這天會先從${turn.name}繞 ${km(turn.len).join(' ')} 回到${turn.name}，再往前走。`; t.append(w); link('改成直接走，不繞', () => dropDetour(turn)); }
+    if (d[i]) link('＋多住一晚', () => openSide(d[i], 'night'));
+    link('＋同一天走別條路線', () => openSide(d[i] || d[i - 1], d[i] ? 'end' : 'start'));
+    if (loops.length) for (const x of loops) link(loops.length > 1 || !only ? `移除${x.name}` : '移除', () => dropSide(x), 'link danger');
+    else if (d[i]) link('移除', () => dropNight(d[i]), 'link danger');
+    t.append(acts);
     return el;
   }) : []));
   const list = await camps(), box = $('dyCamps');
@@ -1118,19 +1181,186 @@ async function putTrips(list) {
   const t = current(), old = t.trips; t.trips = list;
   try { await tracks.put(t); return true; } catch { t.trips = old; toast('行程沒有存成功，手機儲存空間可能不足'); return false; }
 }
-$('dySave').onclick = () => {
-  const d = days(), base = nights(d), have = (current().trips || []).map(x => x.name); let name = base;
+function askName(title, value, info = '') {
+  const d = $('dlgDayName'); $('dnTitle').textContent = title; $('dnName').value = value; $('dnInfo').textContent = info;
+  return new Promise(ok => {
+    let v = null;
+    $('dnSave').onclick = () => { v = $('dnName').value.trim() || value; d.close(); };
+    d.addEventListener('close', () => ok(v), { once: true });
+    d.showModal();
+  });
+}
+$('dySave').onclick = async () => {
+  const d = structuredClone(days()), base = nights(d), have = (current().trips || []).map(x => x.name); let name = base;
   for (let i = 2; have.includes(name); i++) name = `${base}（${i}）`;
-  $('dnName').value = name; $('dnInfo').textContent = `過夜：${stops(d)}`; $('dlgDayName').showModal();
-};
-$('dnSave').onclick = async () => {
-  const d = structuredClone(days()), name = $('dnName').value.trim() || nights(d), list = current().trips || [], old = list.find(x => x.name === name);
+  name = await askName('儲存行程', name, `過夜：${stops(d)}`); if (!name) return;
+  const list = current().trips || [], old = list.find(x => x.name === name);
   if (old && !await ask(`已經有「${name}」，要取代嗎？`, '取代', true)) return;
   const x = { id: old?.id || crypto.randomUUID(), name, days: d, time: Date.now() };
   if (!await putTrips(old ? list.map(y => y === old ? x : y) : [x, ...list])) return;
-  $('dlgDayName').close(); renderTrips(); toast(`已儲存行程「${name}」`);
+  renderTrips(); toast(`已儲存行程「${name}」`);
 };
-$('btnDays').onclick = () => { wantDays = Math.max(2, days().length + 1); $('dyCamps').textContent = ''; renderDays(); show('dlgDays'); };
+
+/* ---------- 多路線行程：同一個山屋住好幾晚 ---------- */
+// 把每天的路線依序接成一條新軌跡，導航、剖面、分天都能照用。
+// sides 記錄哪幾段是從山屋出發、當天返回的路線：[{ from, to, name }]
+async function dropNight(d) {
+  if ((current().sides || []).some(s => Math.abs(s.from - d.at) < 1 || Math.abs(s.to - d.at) < 1)) return toast('這裡接著其他天的路線，請先移除那幾天');
+  await putDays(days().filter(x => x !== d));
+}
+async function putCombo(segs, list, sides, bases = current().bases || []) {
+  const t = current(), first = !t.combo;
+  const n = { ...(first ? { id: crypto.randomUUID(), name: `${t.name} 多日行程`, wpts: structuredClone(t.wpts), added: Date.now(), cat: null, demEle: t.demEle } : t), combo: true, segs, shown: true, days: list.sort((a, b) => a.at - b.at), sides: sides.sort((a, b) => a.from - b.from), bases, joined: JOIN };
+  try { await tracks.put(n); } catch { toast('行程沒有存成功，手機儲存空間可能不足'); return false; }
+  if (first) S.tracks.unshift(n); else Object.assign(t, n);
+  localStorage.removeItem('progress'); localStorage.removeItem('day'); camps.key = null;
+  await activate(n.id); openDays();
+  return first ? n.name : true;
+}
+// 一天是由「原本軌跡的路段」加上幾條「從山屋出發、當天返回的路線」併成的。併的時候會省掉重複的路，
+// 所以另外留著每一段完整的點，移除其中一條時才能還原。from、to 都是那一天的範圍，先後順序就是加入的順序：
+// 當日路線存在 sides：[{ from, to, name, pts }]，原本的路段存在 bases：[{ from, to, pts }]
+const JOIN = 3;
+const stateNow = () => { const t = current(); return { r: S.route, days: days(), sides: t.sides || [], bases: t.bases || [] }; };
+const cutsOf = st => [0, ...st.days.map(d => d.at), st.r.length];
+const inDay = (st, i) => { const c = cutsOf(st); return s => s.from > c[i] - 1 && s.to < c[i + 1] + 1; };
+function itemsOf(st, i) {
+  const c = cutsOf(st), a = c[i], b = c[i + 1], mine = st.sides.filter(inDay(st, i)), base = st.bases.find(inDay(st, i));
+  if (current().joined === JOIN || !mine.length) return [...(base ? [{ base: true, pts: base.pts }] : mine.length ? [] : [{ base: true, pts: part(st.r, a, b) }]), ...mine.map(s => ({ name: s.name, pts: s.pts, side: s }))];
+  // 舊版：各段依序相接，沒有另外存完整的點
+  const pts = []; let at = a; mine.sort((p, q) => p.from - q.from);
+  for (const s of mine) { if (s.from > at + 1) pts.push(...part(st.r, at, s.from)); at = s.to; }
+  if (b > at + 1) pts.push(...part(st.r, at, b));
+  return [...(pts.length ? [{ base: true, pts }] : []), ...mine.map(s => ({ name: s.name, pts: s.pts || part(st.r, s.from, s.to), side: s }))];
+}
+// 第 i 天改由 items 併成，後面的行程跟著移動
+function rebuildDay(st, i, items) {
+  const c = cutsOf(st), from = c[i], to = c[i + 1], base = items.find(x => x.base), loops = items.filter(x => !x.base);
+  let pts = base?.pts || loops[0]?.pts || []; for (const x of base ? loops : loops.slice(1)) pts = weave(pts, x.pts);
+  const segs = replacePart(st.r, from, to, pts), r = buildRoute({ segs }), delta = r.length - st.r.length;
+  const shift = list => list.filter(s => s.to < from + 1 || s.from > to - 1).map(s => s.from > to - 1 ? { ...s, from: s.from + delta, to: s.to + delta } : s);
+  return { r, segs, days: st.days.map((d, k) => k < i ? d : { ...d, at: d.at + delta }),
+    sides: [...shift(st.sides), ...loops.map(x => ({ name: x.name, pts: x.pts, from, to: to + delta }))],
+    bases: [...shift(st.bases), ...(base && loops.length ? [{ pts: base.pts, from, to: to + delta }] : [])] };
+}
+// how：night 多住一晚；end 當天抵達後再走；start 最後一天出發前先走
+async function addSide(at, name, pts, how) {
+  let st = stateNow(); const k = st.days.findIndex(x => Math.abs(x.at - at) < 1); if (k < 0) return;
+  if (how === 'night') {
+    const segs = replacePart(st.r, at, at, pts), len = buildRoute({ segs }).length - st.r.length, move = s => s.from > at - 1 ? { ...s, from: s.from + len, to: s.to + len } : s;
+    st = { segs, days: [...st.days.map(d => d.at > at + 1 ? { ...d, at: d.at + len } : d), { at: at + len, name: st.days[k].name }], sides: [...st.sides.map(move), { from: at, to: at + len, name, pts }], bases: st.bases.map(move) };
+  } else {
+    const i = how === 'end' ? k : k + 1, n = rebuildDay(st, i, [...itemsOf(st, i), { name, pts }]);
+    if (n.r.length - st.r.length < 30) return toast(`D${i + 1} 本來就會經過「${name}」，不用再加`);
+    st = n;
+  }
+  const made = await putCombo(st.segs, st.days, st.sides, st.bases);
+  if (!made) return;
+  toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : `已加入「${name}」`);
+  if (how === 'night') await askDetour();
+}
+async function dropSide(s) {
+  const st = stateNow(), c = cutsOf(st), i = c.findIndex((x, k) => s.from > x - 1 && s.to < c[k + 1] + 1), left = itemsOf(st, i).filter(x => x.side !== s);
+  if (!await ask(left.length ? `移除「${s.name}」？其他路線會保留。` : `移除「${s.name}」這一天？`, '移除', true)) return;
+  const n = rebuildDay(st, i, left); if (!left.length) n.days.splice(i, 1);
+  await putCombo(n.segs, n.days, n.sides, n.bases);
+}
+// 舊版存的行程，每段之間會先回山屋；開啟時改接成在岔路口直接轉
+async function straighten() {
+  const t = current(); if (!t?.combo || t.joined === JOIN) return false;
+  let st = stateNow(); const was = st.r.length, n = st.days.length;
+  for (let i = 0; i <= n; i++) { const items = itemsOf(st, i); if (items.some(x => !x.base)) st = rebuildDay(st, i, items); }
+  if (!st.segs) { t.joined = JOIN; await tracks.put(t); return false; }
+  if (!await putCombo(st.segs, st.days, st.sides, st.bases)) return false;
+  const less = was - S.route.length; if (less > 50) toast(`已改成在岔路口直接轉，不先回山屋，全程少走 ${km(less).join(' ')}`);
+  return true;
+}
+// 原本的軌跡離開山屋後，又繞回同一個山屋才繼續走。沒有就回傳 null
+function detour(i) {
+  if (!i || !current().combo) return null;
+  const st = stateNow(), items = itemsOf(st, i), k = items.findIndex(x => x.base); if (k < 0) return null;
+  const r = buildRoute({ segs: [items[k].pts] }), ps = passesAt(r, r.pts[0], 300).filter(p => p.off < 80 && p.at > 500 && r.length - p.at > 300); if (!ps.length) return null;
+  const to = Math.max(...ps.map(p => p.at));
+  return { i, len: to, pts: part(r, 0, to), rest: part(r, to, r.length), name: st.days[i - 1].name };
+}
+const detourPeaks = x => (baiyue && peaksOn({ segs: [x.pts] }) || []).map(n => baiyue.peaks[n - 1][0]);
+async function dropDetour(x) {
+  const st = stateNow(), items = itemsOf(st, x.i); items.find(y => y.base).pts = x.rest;
+  const n = rebuildDay(st, x.i, items); if (await putCombo(n.segs, n.days, n.sides, n.bases)) toast(`已改成從${x.name}直接走，少了 ${km(st.r.length - n.r.length).join(' ')}`);
+}
+// 加完一晚後，問剩下的那段繞行還要不要走
+async function askDetour() {
+  const t = current(); if (!t.combo || t.keepDetour) return;
+  for (let i = 1; i < cuts().length - 1; i++) {
+    const x = detour(i); if (!x) continue;
+    const top = detourPeaks(x), last = i === cuts().length - 2;
+    if (await ask(`原本的軌跡離開${x.name}後，會先繞 ${km(x.len).join(' ')}${top.length ? `（${top.join('、')}）` : ''}回到${x.name}，才${last ? '走到終點' : '繼續往前'}。D${i + 1} 要怎麼走？`, last ? '直接走到終點' : '直接往前走', false, '保留這段繞行')) return dropDetour(x);
+    if (S.active !== t.id) return;
+    t.keepDetour = true; await tracks.put(t); return;
+  }
+}
+$('dyDown').onclick = async () => {
+  const r = S.route, end = r.length, near = (await camps()).filter(c => end - c.at < 500).at(-1), p = r.pts.at(-1);
+  const hut = near?.name || S.marks.find(m => ['營地', '山屋'].includes(m.type) && dist(p, [m.lon, m.lat]) < 300)?.name || current().wpts.find(w => dist(p, [w.lon, w.lat]) < 300)?.name || '折返點';
+  const segs = replacePart(r, end, end, []); segs.at(-1).push(...part(r, end, 0));   // 走回起點就結束，不再接回山屋
+  const made = await putCombo(segs, [...days(), { at: end, name: hut }], current().sides || []);
+  if (made) toast(typeof made === 'string' ? `已另存為「${made}」，原本的軌跡不變` : '已加上原路返回');
+};
+let sideAt = null;
+function openSide(d, how) {
+  const a = atDistance(S.route, d.at), p = [a.lon, a.lat]; sideAt = { id: S.active, at: d.at, name: d.name, p, how };
+  $('sdTitle').textContent = how === 'night' ? '多住一晚' : '同一天走別條路線';
+  $('sdInfo').textContent = how === 'night' ? `從${d.name}出發，當天返回。原本接下來的行程會往後延一天。` : '會從當天路線上最近的岔路口轉過去再回來，不必先回山屋。天數不變。';
+  const list = sideChoices(p);
+  $('sdList').replaceChildren(...list.map(o => {
+    const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('span');
+    b.className = 'item'; n.textContent = o.name; s.textContent = `${o.what}，${km(o.len).join(' ')}${o.up == null ? '' : `，爬升 ${Math.round(o.up)} m`}` + (o.peaks.length > 1 ? `。經過：${o.peaks.join('、')}` : '');
+    t.append(n, s); b.append(i, t); i.hidden = true; b.onclick = () => { $('dlgSide').close(); addSide(d.at, o.name, o.pts, how); };
+    return b;
+  }));
+  if (!list.length) $('sdList').innerHTML = '<p class="hint">沒有其他軌跡經過這裡（300 公尺內）。可以在地圖上規劃，或先匯入 GPX。</p>';
+  $('dlgSide').showModal();
+}
+// 現有軌跡中，從這個山屋出發又回到這裡的走法。一天超過 40 公里的不列
+const DAY_MAX = 40000;
+function sideChoices(p) {
+  const out = [], near = baiyue ? baiyue.peaks.filter(k => dist(p, [k[2], k[3]]) < DAY_MAX / 2) : [];
+  const make = (name, what, pts) => {
+    const q = buildRoute({ segs: [pts] }), peaks = baiyue ? (peaksOn({ segs: [pts] }) || []).map(n => baiyue.peaks[n - 1][0]) : [];
+    return { name, what, pts, len: q.length, up: q.max == null ? null : q.up.at(-1), peaks };
+  };
+  // 來回附近的百岳：在所有軌跡接成的路網上找最短的走法，不照原軌跡的先後順序繞
+  const tops = [], src = S.tracks.filter(t => t.segs.length && !t.combo);
+  shortest(src, p, near.map(k => [k[2], k[3]]), DAY_MAX / 2).forEach((pts, i) => {
+    if (!pts || pts.length < 2) return;
+    const o = make(near[i][0], `來回${near[i][0]}`, [...pts, ...[...pts].reverse()]); if (o.len > 300) tops.push(o);
+  });
+  for (const t of src) {
+    if (!t.segs.some(s => s.some(q => Math.abs(q[1] - p[1]) < .02 && Math.abs(q[0] - p[0]) < .02))) continue;
+    const r = buildRoute(t), ps = passesAt(r, p).filter(x => x.off < 300).map(x => x.at).sort((a, b) => a - b); if (!ps.length) continue;
+    const back = (a, b) => { const x = part(r, a, b); return [...x, ...[...x].reverse()]; };
+    const add = (what, len, pts) => { if (len < 500 || len > DAY_MAX) return; const o = make(t.name, what, pts()); if (!t.baiyue || o.peaks.length > 1) out.push(o); };
+    ps.slice(1).forEach((b, i) => add('從這裡出發再回來的路段', b - ps[i], () => part(r, ps[i], b)));
+    if (t.baiyue) continue;   // 內建路線都以百岳為目的地，其他走法上面已經涵蓋
+    if (dist(r.pts[0], r.pts.at(-1)) > 500) {
+      add('走到軌跡終點，原路返回', (r.length - ps.at(-1)) * 2, () => back(ps.at(-1), r.length));
+      add('走到軌跡起點，原路返回', ps[0] * 2, () => back(ps[0], 0));
+    }
+  }
+  return [...tops.sort((a, b) => a.len - b.len), ...out.sort((a, b) => a.len - b.len)];
+}
+$('sdPlan').onclick = async () => { $('dlgSide').close(); $('dlgDays').close(); await startPlan(null, sideAt); };
+async function planSide() {
+  const p = S.plan, s = p.side;
+  if (S.active !== s.id || !S.route || !days().some(d => Math.abs(d.at - s.at) < 1)) return toast('原本的行程已經改變，請取消後重新加入');
+  const n = (current().sides || []).length, back = dist(p.via[0], p.via.at(-1)) > 60, pts = planSeg(), w = planWarn(p.legs);
+  const name = await askName('當天路線', `路線 ${String.fromCharCode(65 + n % 26)}`, (back ? '會加上原路返回。' : '') + (w ? `其中 ${w}。` : '')); if (!name || S.plan !== p) return;
+  S.plan = null; planned();
+  await addSide(s.at, name, back ? [...pts, ...[...pts].reverse()] : pts, s.how);
+}
+const openDays = $('btnDays').onclick = async () => {
+  if (await straighten()) return;
+  wantDays = Math.max(2, days().length + 1); $('dyCamps').textContent = ''; renderDays(); show('dlgDays'); };
 $('dyLess').onclick = () => { wantDays = Math.max(2, wantDays - 1); $('dyN').textContent = wantDays; };
 $('dyMore').onclick = () => { wantDays = Math.min(15, wantDays + 1); $('dyN').textContent = wantDays; };
 $('dyAuto').onclick = async () => {
@@ -1150,12 +1380,75 @@ $('dyAuto').onclick = async () => {
 $('dyPick').onclick = () => { S.dayPick = true; S.day = null; S.range = null; S.pick = null; S.inspect = null; S.open = true; setData('range', rangeData()); $('dlgDays').close(); setFollow(0); render(); };
 $('dyClear').onclick = async () => { if (await ask('清除這條軌跡的分天？', '清除', true)) putDays([]); };
 async function addNight(ats) {
-  const d = days(), r = S.route, free = ats.filter(a => a > 300 && a < r.length - 300 && !d.some(x => Math.abs(x.at - a) < 100));
-  if (!free.length) return toast('這裡已經是過夜點，或太靠近起點、終點');
+  const d = days(), r = S.route, free = ats.filter(a => !(current().sides || []).some(s => a > s.from - 100 && a < s.to + 100) && a > 300 && a < r.length - 300 && !d.some(x => Math.abs(x.at - a) < 100));
+  if (!free.length) return toast('這裡已經是過夜點、當日來回的路段，或太靠近起點、終點');
   const at = free[0], c = (await camps()).filter(x => Math.abs(x.at - at) < 200).sort((a, b) => Math.abs(a.at - at) - Math.abs(b.at - at))[0];
   S.dayPick = false; await putDays([...d, { at, name: c?.name || `${(at / 1000).toFixed(1)} km 處` }]); show('dlgDays');
   if (ats.length > 1) toast(`路線會經過這裡 ${ats.length} 次，這次加在 ${(at / 1000).toFixed(1)} km 處`);
 }
+
+/* ---------- 離線搜尋 ---------- */
+const PLACE = ['山頭', '山屋', '營地', '水源', '通訊點', '地名', '步道', '地點'];
+const plain = s => s.replace(/台/g, '臺').replace(/\s+/g, '').toLowerCase();
+const names = { map: null, list: [], busy: false, done: 0 };
+// 第一次搜尋時從魯地圖建立地名索引，存進手機；換了地圖檔才重建
+async function indexNames() {
+  if (!S.pm.map || names.busy || names.map === S.files.map.name) return;
+  const map = S.files.map.name, old = await kv.get('names').catch(() => null);
+  if (old?.map === map) { names.map = map; names.list = old.list.map(x => [...x, plain(x[0])]); return renderSearch(); }
+  names.busy = true; names.list = []; names.done = 0; renderSearch();
+  const w = new Worker('search-worker.js'), end = msg => { w.terminate(); names.busy = false; if (msg) { toast(msg); $('sHint').textContent = msg; } };
+  w.onerror = () => end('這個瀏覽器無法建立地名索引。仍可搜尋百岳、軌跡和標記');
+  w.onmessage = ({ data }) => {
+    if (data.error) return end('建立地名索引失敗：' + data.error);
+    for (const x of data.add) names.list.push([...x, plain(x[0])]);
+    names.done = data.done / data.total;
+    if (data.end) { end(); names.map = map; kv.set('names', { map, list: names.list.map(x => x.slice(0, 5)) }).catch(() => {}); }
+    renderSearch(!data.end);
+  };
+  w.postMessage({ name: map, box: [117.9, 21.5, 122.7, 26.6] });
+}
+function findPlaces(text) {
+  const c = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
+  if (c) { let [a, b] = [+c[1], +c[2]]; if (a > 90) [a, b] = [b, a]; return inMap(b, a) ? [{ name: `${a.toFixed(5)}, ${b.toFixed(5)}`, what: '座標（緯度, 經度）', lon: b, lat: a, away: null }] : []; }
+  const q = plain(text), out = []; if (!q) return out;
+  const m = S.map?.getCenter(), here = S.fix && inMap(S.fix.lon, S.fix.lat) ? [S.fix.lon, S.fix.lat] : m ? [m.lng, m.lat] : [120.97, 23.7];
+  const add = (name, key, what, order, lon, lat, ele, go) => {
+    const i = key.indexOf(q); if (i < 0) return;
+    out.push({ name, what, lon, lat, ele, go, away: lon == null ? 0 : dist(here, [lon, lat]), rank: (key === q ? 0 : i === 0 ? 1 : 2) * 10 + order });
+  };
+  for (const k of S.marks) add(k.name, plain(k.name + k.type), '我的標記', 0, k.lon, k.lat, k.ele);
+  for (const [n, e, lon, lat] of baiyue?.peaks || []) add(n, plain(n), '百岳', 1, lon, lat, e);
+  for (const t of S.tracks) add(t.name, plain(t.name), t.baiyue ? '百岳路線' : '我的軌跡', 3, null, null, null, () => activate(t.id, true));
+  for (const [n, k, lon, lat, e, key] of names.list) add(n, key, PLACE[k], [2, 2, 3, 3, 4, 4, 5, 6][k], lon, lat, e);
+  out.sort((a, b) => a.rank - b.rank || a.away - b.away);
+  // 百岳和地圖上的山頭常是同一座，只留一筆
+  const kept = [];
+  for (const x of out) { if (kept.length >= 60) break; if (x.lon != null && kept.some(y => y.lon != null && y.name === x.name && dist([x.lon, x.lat], [y.lon, y.lat]) < 400)) continue; kept.push(x); }
+  return kept;
+}
+function renderSearch(quiet) {
+  if (!$('dlgSearch').open) return;
+  const text = $('sq').value, hit = findPlaces(text);
+  $('sHint').textContent = names.busy ? `正在建立地名索引 ${Math.floor(names.done * 100)}%，只需要做一次。建立中就可以搜尋，結果會陸續增加`
+    : !S.pm.map ? '還沒有魯地圖，目前只能搜尋百岳、軌跡和標記' : names.list.length ? `可搜尋 ${names.list.length.toLocaleString()} 個地名，不需要網路` : '';
+  if (quiet && !text.trim()) return;
+  $('sList').replaceChildren(...hit.map(x => {
+    const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('span');
+    b.className = 'item'; i.hidden = true; n.textContent = x.name;
+    s.textContent = [x.what, x.ele == null ? '' : `${Math.round(x.ele)} m`, x.away == null || x.lon == null ? '' : `${S.fix ? '離我' : '離地圖中心'} ${km(x.away).join(' ')}`].filter(Boolean).join('，');
+    t.append(n, s); b.append(i, t);
+    b.onclick = () => {
+      $('sq').blur(); $('dlgSearch').close(); if (x.go) return S.plan ? toast('規劃中不能切換軌跡，請先儲存或取消') : x.go();
+      setFollow(0); S.map.stop(); S.map.easeTo({ center: [x.lon, x.lat], zoom: Math.max(14.5, S.map.getZoom()), duration: 600 });
+      if (!S.plan) showSpot(x.lon, x.lat, x.what.startsWith('座標') ? '' : x.name);
+    };
+    return b;
+  }));
+  if (!hit.length && text.trim()) $('sList').innerHTML = `<p class="hint">找不到「<span></span>」。試試較短的關鍵字。</p>`, $('sList').querySelector('span').textContent = text.trim();
+}
+$('sq').oninput = () => renderSearch();
+$('btnSearch').onclick = () => { show('dlgSearch'); $('sq').focus(); $('sq').select(); renderSearch(); indexNames(); };
 
 /* ---------- 下方面板 ---------- */
 function render() {
@@ -1176,13 +1469,13 @@ function render() {
   else if (S.gpsErr && !S.fix) msg = S.gpsErr;
   else if (!S.fix) msg = S.watch != null ? '正在定位…' : !S.pm.map && S.booted ? '還沒有離線地圖，按右上角下載圖示加入' : '按右下角箭頭開始定位';
   else if (!inMap(S.fix.lon, S.fix.lat)) msg = '目前位置在台灣以外，不在地圖範圍內';
-  else if (r && S.far != null && S.far >= 2000) msg = `距離這條軌跡 ${km(S.far).join(' ')}`;
+  else if (r && S.far != null && S.far >= 2000) msg = `距離${dayRoute() || '這條軌跡'} ${km(S.far).join(' ')}`;
   else if (r && S.fix.acc > OFF_ROUTE) msg = `定位精度低（±${Math.round(S.fix.acc)} m），無法判斷是否偏離`;
-  else if (r && S.at && S.at.off > OFF_ROUTE) { msg = `偏離軌跡 ${km(S.at.off).join(' ')}`; bad = true; }
-  else if (r && S.at) msg = `在軌跡上，已走 ${km(S.at.at).join(' ')}`;
+  else if (r && S.at && S.at.off > OFF_ROUTE) { msg = `偏離${dayRoute() || '軌跡'} ${km(S.at.off).join(' ')}`; bad = true; }
+  else if (r && S.at) msg = dayRoute() ? `在${dayRoute()}上，已走 ${km(S.at.at - S.range[0]).join(' ')}` : `在軌跡上，已走 ${km(S.at.at).join(' ')}`;
   else msg = `已定位，精度 ±${Math.round(S.fix.acc)} m`;
   if (S.dayPick && !stale) { msg = '在軌跡上點過夜的地點'; bad = false; }
-  if (S.plan && !bad) msg = S.plan.busy ? '正在找步道…' : !S.plan.via.length ? '點地圖上的起點' : S.plan.via.length === 1 ? '再點下一個要經過的地點' : `已選 ${S.plan.via.length} 點，可繼續點下一點`;
+  if (S.plan && !bad) msg = S.plan.busy ? '正在找步道…' : S.plan.side && S.plan.via.length ? `從${S.plan.side.name}出發，點要去的地方` : !S.plan.via.length ? '點地圖上的起點' : S.plan.via.length === 1 ? '再點下一個要經過的地點' : `已選 ${S.plan.via.length} 點，可繼續點下一點`;
   if (S.pick && !stale) { msg = S.pick.length ? '再點第二點（B）' : '在軌跡或剖面圖上點第一點（A）'; bad = false; }
   // 面板收起時，點地圖軌跡的結果改顯示在這一行；警示優先
   if (closed && r && S.inspect != null && !bad && !S.pick) {
@@ -1374,7 +1667,7 @@ async function registerSW() {
     S.open = await kv.get('open') ?? true;
     S.tracks = (await tracks.all()).sort((a, b) => b.added - a.added);
     S.active = await kv.get('active') || null;
-    S.marks = await kv.get('marks') || []; S.showMarks = await kv.get('showMarks') ?? true;
+    S.marks = await kv.get('marks') || []; S.showMarks = await kv.get('showMarks') ?? true; S.recLock = await kv.get('recLock') ?? true;
     S.plan = await kv.get('draft') || null;
     if (current()?.segs.length) S.route = buildRoute(current());
     try { await installRoutes(); } catch (e) { console.error(e); }
@@ -1388,6 +1681,7 @@ async function registerSW() {
     return renderChecks();
   }
   S.booted = true;
+  if (S.route) { lastDay(); setData('range', rangeData()); }
   render(); drawCompass();
   if (native) syncRoute();
   else try { if (await web.load()) { recScreen(true); startGPS(); toast('已接續剛才的記錄，中斷的時段會留下缺口'); } } catch (e) { console.error(e); }

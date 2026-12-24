@@ -115,7 +115,7 @@ a{color:var(--me)}
 #jobButtons button{border:1.5px solid var(--pine)}
 .primary,#jobButtons .primary{background:var(--pine);color:#fff}
 .second{display:block;width:100%;min-height:52px;border-radius:12px;font-weight:600;margin:10px 0;border:1.5px solid var(--pine)}
-#q{width:100%;min-height:48px;border:1.5px solid var(--mute);border-radius:12px;background:#fff;color:inherit;font:inherit;padding:0 14px;margin:4px 0 12px}
+#q,.q{width:100%;min-height:48px;border:1.5px solid var(--mute);border-radius:12px;background:#fff;color:inherit;font:inherit;padding:0 14px;margin:4px 0 12px}
 #routeList strong{display:block}
 #routeList small{display:block;color:var(--mute);font-size:14px}
 #routeList h3{font-size:15px;color:var(--mute);margin:18px 0 0}
@@ -186,3 +186,9 @@ progress{width:100%;height:12px;accent-color:var(--pine)}
 .item .acts{display:flex;gap:26px}.item .acts .danger{color:var(--bad)}
 .using{min-height:44px;display:flex;align-items:center;font-size:15px;font-weight:600;color:var(--ok)}
 #dySavedBox{margin-top:-4px}
+#dlgSearch{min-height:86dvh}
+.item .acts{flex-wrap:wrap;gap:0 22px}
+#dark{position:fixed;inset:0;z-index:8;width:100%;background:#000;color:#6d6d6d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:22px;font-variant-numeric:tabular-nums;padding:30px;text-align:center}
+#dark small{font-size:14px;color:#4a4a4a}#dark.bad{color:#ff5a4d}
+.item small.turn{color:var(--bad)}
+.item small.tops{color:var(--ok)}

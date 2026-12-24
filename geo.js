@@ -100,8 +100,9 @@ function smooth(pts, cum) {
 
 // 找出目前位置在路線上的哪裡。去回同路或路線交叉時，
 // 距離差不多的候選中，選最接近上次進度的一個，並優先往前走的方向。
-export function locate(route, pos, last = null) {
-  const passes = passesAt(route, pos);
+// lo、hi 可以限定只比對其中一段（多路線行程的某一天）
+export function locate(route, pos, last = null, lo = -1, hi = Infinity) {
+  const passes = passesAt(route, pos, lo, hi);
   if (!passes.length) return null;
   if (last == null) return passes[0];
   const cost = c => c.off + (c.at >= last - 30 ? c.at - last : (last - c.at) * 8) * 0.05;
@@ -109,20 +110,20 @@ export function locate(route, pos, last = null) {
 }
 
 // 路線每次經過這個位置的地方（去回同路會有兩個）
-export function passesAt(route, pos) {
+export function passesAt(route, pos, lo = -1, hi = Infinity) {
   const { pts, cum, brk } = route;
   const kx = R * rad * Math.cos(pos[1] * rad), ky = R * rad;
   const cand = [];
   let best = Infinity;
   for (let i = 1; i < pts.length; i++) {
-    if (brk[i]) continue;
+    if (brk[i] || cum[i] <= lo || cum[i - 1] >= hi) continue;
     const ax = (pts[i - 1][0] - pos[0]) * kx, ay = (pts[i - 1][1] - pos[1]) * ky;
     const dx = (pts[i][0] - pos[0]) * kx - ax, dy = (pts[i][1] - pos[1]) * ky - ay;
     const L = dx * dx + dy * dy;
     const t = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0;
     const off = Math.hypot(ax + t * dx, ay + t * dy);
     if (off < best) best = off;
-    if (off < best + 25) cand.push({ off, i, t, at: cum[i - 1] + t * (cum[i] - cum[i - 1]) });
+    if (off < best + 25) cand.push({ off, i, t, at: Math.max(lo, Math.min(hi, cum[i - 1] + t * (cum[i] - cum[i - 1]))) });
   }
   // 把相連的候選併成一組，每組代表路線經過這裡的一次，取最貼近的點
   const passes = [];
@@ -180,4 +181,107 @@ export function routePoints(data, route) {
     if (n < 0) p.reverse();
     return i ? p.slice(1) : p;
   });
+}
+
+// 把 [from, to] 這段換成另一串點，其他部分不動。from 等於 to 時就是插入
+export function replacePart(route, from, to, mid) {
+  const xyz = p => [p[0], p[1], p[2] ?? null], at = d => { const a = atDistance(route, d); return [a.lon, a.lat, a.ele]; };
+  const head = [[]], tail = [[]];
+  route.pts.forEach((p, i) => {
+    if (route.cum[i] < from) { if (route.brk[i] && head.at(-1).length) head.push([]); head.at(-1).push(xyz(p)); }
+    else if (route.cum[i] > to) { if (route.brk[i] && tail.at(-1).length) tail.push([]); tail.at(-1).push(xyz(p)); }
+  });
+  const join = [...head.pop(), at(from), ...mid.map(xyz), at(to), ...tail.shift()];
+  return [...head, join, ...tail].filter(s => s.length > 1);
+}
+// 取出 a 到 b 之間的點；a 大於 b 時方向相反
+export function part(route, a, b) {
+  const lo = Math.min(a, b), hi = Math.max(a, b), at = d => { const x = atDistance(route, d); return [x.lon, x.lat, x.ele]; };
+  const out = [at(lo), ...route.pts.filter((_, i) => route.cum[i] > lo && route.cum[i] < hi).map(p => [p[0], p[1], p[2] ?? null]), at(hi)];
+  return a > b ? out.reverse() : out;
+}
+// 把多條軌跡接成路網，從 start 找到每個 goal 的最短走法。goals 是 [經度, 緯度]，回傳點列或 null
+export function shortest(tracks, start, goals, limit) {
+  const nodes = new Map(), K = 1e5, near = new Map();
+  const cell = p => [Math.floor(p[0] * 5000), Math.floor(p[1] * 5000)];   // 約 20 公尺一格
+  const link = (a, b) => { const d = dist(a.p, b.p); a.adj.push([b, d]); b.adj.push([a, d]); };
+  let base = null;
+  for (const t of tracks) for (const seg of t.segs) {
+    let prev = null, run = 0;
+    for (const p of seg) {
+      if (dist(p, start) > limit) { prev = null; continue; }
+      const k = Math.round(p[0] * K) + '/' + Math.round(p[1] * K); let n = nodes.get(k);
+      if (!n) { nodes.set(k, n = { p: [p[0], p[1], p[2] ?? null], adj: [], t, run: 0, cost: Infinity }); }
+      if (prev && prev !== n) {
+        run += dist(prev.p, n.p); if (!n.adj.some(e => e[0] === prev)) link(prev, n);
+        const kx = Math.cos(start[1] * rad), ax = (prev.p[0] - start[0]) * kx, ay = prev.p[1] - start[1], dx = (n.p[0] - start[0]) * kx - ax, dy = n.p[1] - start[1] - ay, L = dx * dx + dy * dy;
+        const u = L ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / L)) : 0, off = Math.hypot(ax + u * dx, ay + u * dy);
+        if (!base || off < base.off) base = { off, a: prev, b: n, u };
+      }
+      // 自己匯入的軌跡，去程和回程的點不會完全重合，15 公尺內視為同一條路
+      if (!t.baiyue && !n.done) {
+        const [x, y] = cell(n.p);
+        for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const m of near.get((x + i) + '/' + (y + j)) || [])
+          if ((m.t !== t || Math.abs(m.run - run) > 150) && dist(m.p, n.p) < 15) link(m, n);
+      }
+      if (!n.done) { n.done = true; n.t = t; n.run = run; const c = cell(n.p).join('/'); if (near.has(c)) near.get(c).push(n); else near.set(c, [n]); }
+      prev = n;
+    }
+  }
+  if (!base || base.off * rad * R > 300) return goals.map(() => null);
+  const e = base.a.p[2] == null || base.b.p[2] == null ? null : base.a.p[2] + (base.b.p[2] - base.a.p[2]) * base.u;
+  const from = { p: [base.a.p[0] + (base.b.p[0] - base.a.p[0]) * base.u, base.a.p[1] + (base.b.p[1] - base.a.p[1]) * base.u, e], cost: 0 };
+  const heap = [], push = (n, c, prev) => { if (n.cost <= c) return; n.cost = c; n.prev = prev; let i = heap.length; heap.push([c, n]); while (i) { const q = (i - 1) >> 1; if (heap[q][0] <= heap[i][0]) break; [heap[q], heap[i]] = [heap[i], heap[q]]; i = q; } };
+  for (const n of [base.a, base.b]) push(n, dist(from.p, n.p), from);
+  while (heap.length) {
+    const [c, n] = heap[0], last = heap.pop();
+    if (heap.length) { heap[0] = last; for (let i = 0; ;) { let k = 2 * i + 1; if (k >= heap.length) break; if (k + 1 < heap.length && heap[k + 1][0] < heap[k][0]) k++; if (heap[i][0] <= heap[k][0]) break; [heap[i], heap[k]] = [heap[k], heap[i]]; i = k; } }
+    if (c > n.cost || c > limit) continue;
+    for (const [m, d] of n.adj) push(m, c + d, n);
+  }
+  return goals.map(g => {
+    let best = null, off = 100;
+    for (const n of nodes.values()) if (n.cost < Infinity && Math.abs(n.p[1] - g[1]) < .001) { const d = dist(n.p, g); if (d < off) { off = d; best = n; } }
+    if (!best) return null;
+    const out = []; for (let n = best; n; n = n.prev) out.push(n.p);
+    return out.reverse();
+  });
+}
+
+// 把一天裡的好幾段接起來：前一段的尾巴和下一段的開頭重疊時，在分岔的地方直接轉過去
+// 回傳接好的點列，以及每一段結束時的距離
+export function chain(list) {
+  const loop = p => dist(p[0], p.at(-1)) < 60;   // 從山屋出發又回來的路線，最遠點一定要走到，所以最多重疊到一半
+  let pts = list[0].map(p => [...p]), last = list[0]; const joints = [];
+  for (const next of list.slice(1)) {
+    const back = buildRoute({ segs: [[...pts].reverse()] }), go = buildRoute({ segs: [next] });
+    const most = loop(next) ? go.length / 2 + 1 : go.length, far = loop(last) ? buildRoute({ segs: [last] }).length / 2 + 1 : back.length;
+    let k = 0, cut = 0, miss = 0;
+    for (let i = 1; i < next.length && go.cum[i] <= most && miss < 3; i++) {
+      // 照走過的距離推算下一點應該在哪裡，附近有好幾個可能時取最接近的（步道常有之字形）
+      const want = cut + go.cum[i] - go.cum[k], slack = 40 + (want - cut) * .15;
+      const c = passesAt(back, next[i], Math.max(-1, Math.max(cut, want - slack)), want + slack).filter(c => c.off < 20).sort((a, b) => Math.abs(a.at - want) - Math.abs(b.at - want))[0];
+      if (!c || c.at > far) { miss++; continue; }
+      k = i; cut = c.at; miss = 0;
+    }
+    pts = part(back, back.length, cut); joints.push(buildRoute({ segs: [pts] }).length);
+    pts.push(...next.slice(k).map(p => [...p])); last = next;
+  }
+  return { pts, ends: [...joints, buildRoute({ segs: [pts] }).length] };
+}
+
+// 把一條從山屋出發的路線 add 併進當天的路線 day。
+// 原路來回的，從當天路線上離目的地最近的岔路口轉進去再出來；環狀的則接在頭尾
+export function weave(day, add) {
+  const D = buildRoute({ segs: [day] }), A = buildRoute({ segs: [add] }), half = A.length / 2;
+  const back = [.1, .25, .4, .48].every(f => { const p = atDistance(A, A.length * f), q = atDistance(A, A.length * (1 - f)); return dist([p.lon, p.lat], [q.lon, q.lat]) < 30; });
+  if (!back) return dist(day.at(-1), add[0]) < 300 ? chain([day, add]).pts : chain([add, day]).pts;
+  const out = part(A, 0, half), hit = p => { const c = passesAt(D, p).filter(c => c.off < 25); return c.length ? { off: Math.min(...c.map(x => x.off)), at: c.at(-1).at } : null; };
+  let i = out.length - 1, h = hit(out[i]);
+  while (i > 0 && !h) h = hit(out[--i]);
+  if (!h) return chain([day, add]).pts;
+  for (let n; i > 0 && (n = hit(out[i - 1])) && dist(out[i], out[i - 1]) < (h.off - n.off) * 3;) { h = n; i--; }
+  const spur = out.slice(i);
+  if (spur.length < 2) return day.map(p => [...p]);   // 本來就會經過
+  return [...part(D, 0, h.at), ...spur.map(p => [...p]), ...[...spur].reverse().slice(1).map(p => [...p]), ...part(D, h.at, D.length)];
 }
