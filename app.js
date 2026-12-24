@@ -221,7 +221,8 @@ async function initMap() {
   let v = await kv.get('view'); if (!v || !inMap(...v.center)) v = HOME;
   S.map = new maplibregl.Map({
     container: 'map', style: await buildStyle(), center: v.center, zoom: v.zoom, maxZoom: 18, minZoom: 6,
-    maxPitch: 0, attributionControl: false, localIdeographFontFamily: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif', fadeDuration: 0,
+    maxPitch: 0, attributionControl: false, pixelRatio: Math.min(devicePixelRatio || 1, 2),   // 3 倍螢幕要畫的像素多一倍以上，肉眼差異很小但很耗電
+    localIdeographFontFamily: '"PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif', fadeDuration: 0,
   });
   S.map.touchZoomRotate.enableRotation();
   S.map.addControl(new maplibregl.ScaleControl({ maxWidth: 110 }), 'bottom-left');
@@ -564,7 +565,7 @@ function startGPS() {
     const c = p.coords;
     S.fix = { lon: c.longitude, lat: c.latitude, acc: c.accuracy, ele: c.altitude, eleAcc: c.altitudeAccuracy, time: Date.now(), course: c.speed > .8 ? c.heading : null };
     S.gpsErr = '';
-    web?.offer(S.fix); match(); draw(); render();
+    web?.offer(S.fix); match(); draw(); if (!asleep()) render();
   }, e => {
     S.gpsErr = e.code === 1 ? '定位權限被拒絕。請到「設定 → 隱私權與安全性 → 定位服務」允許 Safari 網站' : e.code === 3 ? '還在搜尋衛星，請到開闊處稍候' : '目前無法定位';
     if (e.code === 1) { navigator.geolocation.clearWatch(S.watch); S.watch = null; setFollow(0); }
@@ -585,17 +586,39 @@ function match() {
 function lastProgress() {
   try { const [id, at, t] = JSON.parse(localStorage.progress); return id === S.active && Date.now() - t < 432e5 ? at : null; } catch { return null; }
 }
-function draw() {
-  if (!S.fix) return;
-  me.setLngLat([S.fix.lon, S.fix.lat]); if (!me._on) { me.addTo(S.map); me._on = true; }
-  setData('acc', accData()); setData('active', activeData()); turn();
-  if (S.follow && !inMap(S.fix.lon, S.fix.lat)) {
+// 省電：地圖每重畫一次都要動用 GPU，所以只在看得出差別時才更新
+const asleep = () => document.hidden || !$('dark').hidden;
+const shown = { p: null, acc: 0, i: -1, key: '' };
+function draw(force) {
+  if (!S.fix || !S.map || asleep()) return;
+  const p = [S.fix.lon, S.fix.lat], px = Math.cos(p[1] * Math.PI / 180) * 40075016 / 512 / 2 ** S.map.getZoom();   // 一像素幾公尺
+  if (!me._on) { me.setLngLat(p); me.addTo(S.map); me._on = true; force = true; }
+  const moved = shown.p ? dist(shown.p, p) / px : Infinity;
+  if (force || moved > 2 || Math.abs(S.fix.acc - shown.acc) > shown.acc * .3) {
+    me.setLngLat(p); setData('acc', accData()); shown.p = p; shown.acc = S.fix.acc;
+  }
+  const key = `${S.active}/${S.day}`, i = S.at?.i ?? 0;
+  if (force || shown.i !== i || shown.key !== key) { setData('active', activeData()); shown.i = i; shown.key = key; }
+  turn();
+  if (S.follow && !inMap(...p)) {
     // 圖資只有台灣。移到國外只會看到空白，所以留在原地並說明
     setFollow(0); toast('目前位置在台灣以外，這份地圖只有台灣，所以不移動地圖。使用 Android 模擬器時，請先把模擬位置設在台灣');
     const c = S.map.getCenter(); if (!inMap(c.lng, c.lat)) S.map.jumpTo(HOME);
   }
-  if (S.follow) S.map.easeTo({ center: [S.fix.lon, S.fix.lat], zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && facing() != null ? facing() : S.map.getBearing(), duration: 500 });
+  if (!S.follow) return;
+  // 跟隨時不必每秒移動地圖，離中央超過 30 像素再移一次
+  const c = S.map.getCenter(), off = dist([c.lng, c.lat], p) / px, near = S.map.getZoom() >= 14;
+  if (force || !near || off > 300) S.map.easeTo({ center: p, zoom: Math.max(S.map.getZoom(), 14), bearing: S.follow === 2 && facing() != null ? facing() : S.map.getBearing(), duration: 500 });
+  else if (off > 30 && !S.map.isMoving()) S.map.jumpTo({ center: p });
 }
+// 從黑畫面或背景回來時，一次補上所有更新
+function wake() { if (asleep()) return; if (S.map) { setData('rec', recData()); draw(true); drawCompass(); } render(); }
+function stopGPS() {
+  navigator.geolocation.clearWatch(S.watch); S.watch = null; S.fix = null; S.at = null; S.far = null; S.heading = null; shown.p = null; kv.set('gps', false);
+  if (onTurn) { removeEventListener('deviceorientationabsolute', onTurn); removeEventListener('deviceorientation', onTurn); onTurn = null; compass = ''; }
+  me.remove(); me._on = false; setFollow(0); setData('acc', accData()); setData('active', activeData()); drawCompass(); $('coordRow').hidden = true; render();
+}
+$('gpsOff').onclick = () => { stopGPS(); toast('已停止定位，比較省電。要用時再按右下角箭頭'); };
 function turn() {
   const h = facing();
   me.getElement().querySelector('#cone').style.display = h == null ? 'none' : '';
@@ -606,6 +629,7 @@ function setFollow(n) {
   $('btnLocate').className = n === 2 ? 'on turn' : n ? 'on' : '';
   if (n === 1 && S.map?.getBearing()) S.map.easeTo({ bearing: 0, duration: 300 });
 }
+let onTurn = null, dialAt = null, turnAt = null;
 let compass = '', lastTurn = 0, lastDial = 0;   // compass：'' 還沒問、ask、on、denied、none
 async function startCompass() {
   if (native || compass === 'ask' || compass === 'on') return;
@@ -619,7 +643,7 @@ async function startCompass() {
     const w = e.webkitCompassHeading, h = w != null && w >= 0 ? w : e.absolute && e.alpha != null ? 360 - e.alpha : null;
     if (h != null) onHeading((h + DECLINATION + (screen.orientation?.angle || 0) + 360) % 360);
   };
-  addEventListener('deviceorientationabsolute', on); addEventListener('deviceorientation', on);
+  onTurn = on; addEventListener('deviceorientationabsolute', on); addEventListener('deviceorientation', on);
 }
 // 地圖要轉向哪裡：有羅盤用羅盤，沒有就用走路的方向
 const facing = () => S.heading ?? S.fix?.course ?? null;
@@ -644,26 +668,28 @@ $('compass').onclick = () => {
   if (S.follow === 2) setFollow(1); else S.map?.easeTo({ bearing: 0, duration: 300 });
   if (!native && S.heading == null) setTimeout(() => compassHelp(true), 1200);
 };
+const swing = (a, b) => a == null ? 360 : Math.abs((a - b + 540) % 360 - 180);
 function onHeading(h) {
-  S.heading = h;
-  if (performance.now() - lastDial > 100) { lastDial = performance.now(); drawCompass(); }
-  if (!S.fix || performance.now() - lastTurn < 120) return;
-  lastTurn = performance.now(); turn();
-  if (S.follow === 2 && !S.map.isEasing()) S.map.easeTo({ bearing: S.heading, duration: 110, easing: x => x });
+  S.heading = h; if (asleep()) return;
+  const now = performance.now();
+  if (now - lastDial > 200 && swing(dialAt, h) >= 2) { lastDial = now; dialAt = h; drawCompass(); }
+  if (!S.fix || now - lastTurn < 200 || swing(turnAt, h) < 3) return;
+  lastTurn = now; turnAt = h; turn();
+  if (S.follow === 2 && !S.map.isEasing() && swing((S.map.getBearing() + 360) % 360, h) >= 4) S.map.easeTo({ bearing: h, duration: 150, easing: x => x });
 }
 $('btnLocate').onclick = async () => {
   startCompass();                       // iOS 規定要在點擊當下要求羅盤權限
   if (S.watch == null) startGPS();
   setFollow(S.follow === 0 ? 1 : S.follow === 1 ? 2 : 1);
   if (S.follow === 2 && S.heading == null) setTimeout(compassHelp, 1200);   // 給羅盤一點時間回報
-  kv.set('gps', true); draw(); render();
+  kv.set('gps', true); draw(true); render();
 };
 // 切回畫面時 iOS 常會停掉定位，所以重新啟動
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return;
   if (S.watch != null) startGPS();
   if (awake) lockScreen();
-  render();
+  wake();
 });
 
 let awake = false, lockObj = null;
@@ -708,12 +734,12 @@ async function recScreen(on) {
 // 黑畫面：螢幕沒有關，所以記錄不會中斷，但不刺眼，OLED 螢幕也比較省電
 function renderDark() {
   if ($('dark').hidden) return;
-  const r = S.rec; if (r?.state !== 'on') return void ($('dark').hidden = true);
+  const r = S.rec; if (r?.state !== 'on') { $('dark').hidden = true; return wake(); }
   const bad = $('status').classList.contains('bad'); $('dark').className = bad ? 'bad' : '';
   $('darkText').textContent = `${clock(r.elapsed / 3.6e6)}　${km(r.dist).join(' ')}` + (bad ? `　${$('status').textContent}` : '');
 }
 $('recDark').onclick = () => { $('dlgRec').close(); $('dark').hidden = false; renderDark(); };
-$('dark').onclick = () => { $('dark').hidden = true; };
+$('dark').onclick = () => { $('dark').hidden = true; wake(); };
 $('recLock').onchange = e => { S.recLock = e.target.checked; kv.set('recLock', S.recLock); if (S.rec?.state === 'on') recScreen(S.recLock); renderRec(); };
 if (web) {
   web.onfail = () => toast('軌跡點沒有存成功，手機儲存空間可能不足');
@@ -734,13 +760,15 @@ function syncRoute() {
   const segs = S.day && S.range && current()?.combo ? [part(S.route, ...S.range)] : current()?.segs || [];
   native.setRoute(JSON.stringify(segs.map(s => s.flatMap(p => [p[0], p[1]]))));
 }
-let ending = false;
+let ending = false, recDrawn = 0;
 async function pullRec() {
   S.rec = JSON.parse(REC.recState());
   if (S.rec.n < S.recPts.length) S.recPts = [];
   if (S.rec.n > S.recPts.length) S.recPts.push(...JSON.parse(REC.recPoints(S.recPts.length)));
   if (ending && S.rec.state !== 'on') { ending = false; await saveRec(); }
-  setData('rec', recData()); renderRec();
+  // 紅線最多每 5 秒重畫一次
+  if (S.rec.state !== 'on' || Date.now() - recDrawn > 5000) { if (!asleep()) { recDrawn = Date.now(); setData('rec', recData()); } }
+  renderRec();
 }
 async function saveRec() {
   const segs = recSegs().filter(s => s.length > 1), d = new Date(S.rec.start), two = n => String(n).padStart(2, '0');
@@ -787,7 +815,7 @@ if (native) {
     fix(c) {
       S.fix = { lon: c.lon, lat: c.lat, acc: c.acc, ele: c.ele, time: Date.now(), course: c.speed > .8 ? c.course : null };
       S.gpsErr = ''; if (!S.map) return;
-      match(); draw(); render();
+      match(); draw(); if (!asleep()) render();
     },
     err(code) {
       S.gpsErr = code === 1 ? '沒有定位權限。請到手機「設定 → 應用程式 → 稜線 → 權限」允許精確位置' : code === 4 ? '手機的定位功能已關閉，請先開啟' : '目前無法定位';
@@ -1707,7 +1735,7 @@ function render() {
   if (st.textContent !== msg) st.textContent = msg;
   st.className = bad ? stale ? 'bad stale' : 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
-  if (S.fix) { $('coord').hidden = !!S.plan; $('coord').textContent = `我的位置 ${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
+  if (S.fix) { $('coordRow').hidden = !!S.plan; $('gpsOff').hidden = !!native || S.rec?.state === 'on'; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
   if (S.plan) return void (closed || renderPlan());
   if (!r || closed) return;
   renderDayBar();
@@ -1855,7 +1883,7 @@ function drawProfile(r) {
   const hide = () => { inspectOff = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
 }
 addEventListener('resize', render);
-setInterval(render, 5000);
+setInterval(() => { if (!document.hidden) render(); }, 5000);
 
 /* ---------- 啟動 ---------- */
 $('btnTracks').onclick = () => { $('q').value = ''; renderTracks(); showTab(tabOf(current()) || S.tab || 'b1'); show('dlgTracks'); };

@@ -207,3 +207,7 @@ html,body,dialog,dialog *,.pill,#sheet,.stack{touch-action:pan-x pan-y}
 .call{display:flex;gap:10px}a.primary{display:grid;place-items:center;text-decoration:none;flex:1;box-sizing:border-box}
 .off{opacity:.4}
 #dlgSOS,#soData *{-webkit-user-select:text;user-select:text}
+#coordRow{display:flex;align-items:center;gap:10px}#coordRow[hidden]{display:none}
+#coord{flex:1;min-width:0;text-align:left}
+#gpsOff{position:relative;flex:none;padding:0;font-size:14px;font-weight:600;color:var(--me)}#gpsOff::after{content:"";position:absolute;inset:-8px -6px}
+#sheet.closed #coordRow{display:none}
