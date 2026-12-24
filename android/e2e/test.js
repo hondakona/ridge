@@ -67,7 +67,7 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   pg = await open(); let c = await st(); ok('強制關閉後點還在', c.n >= b.n - 1 && c.n > 30, { before: b.n, after: c }); shot('a8');
   if (c.state !== 'on') { await tapText('#btnRec'); await zz(400); await tapText('#recMain'); await zz(1500); }
   await walk(6); c = await st(); ok('可以接續', c.state === 'on', c);
-  await tapText('#btnRec'); await zz(300); await tapText('#recStop'); await zz(3000);
+  await tapText('#btnRec'); await zz(300); await tapText('#recStop'); await zz(300); await tapText('#askYes'); await zz(3000);
   const t = await pg.evaluate("(()=>{const t=ridge.tracks[0];return {n:t.name,s:t.segs.map(s=>s.length),p:t.segs[0][0],b:!!t.baiyue}})()");
   ok('存成軌跡', /^記錄/.test(t.n) && t.p.length === 4, t); ok('原始檔已清', (await st()).state === 'idle');
   ok('服務已停止', !/ServiceRecord.*TrackService/.test(adb(`shell dumpsys activity services ${PKG}`)));
