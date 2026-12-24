@@ -190,3 +190,4 @@ progress{width:100%;height:12px;accent-color:var(--pine)}
 .item .acts{flex-wrap:wrap;gap:0 22px}
 #dark{position:fixed;inset:0;z-index:8;width:100%;background:#000;color:#6d6d6d;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;font-size:22px;font-variant-numeric:tabular-nums;padding:30px;text-align:center}
 #dark small{font-size:14px;color:#4a4a4a}#dark.bad{color:#ff5a4d}
+.item small.turn{color:var(--bad)}
