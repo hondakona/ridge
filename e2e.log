@@ -1,0 +1,38 @@
+webview Mozilla/5.0 (Linux; Android 14; sdk_gphone64_x86_64 Build/UE1A.230829.050; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/113.0.5672.136 Mobile Safari/537.36 RidgeMap/1.16.12 (+https://github.com/hondakona/ridge)
+PASS 路線已預存 
+PASS 多日行程 D1 起點 → 13.8 km 處 13.8 km，爬升 1819 m，下降 899 m，約 8:41 百岳：玉山西峰、玉山前峰 ＋多住一晚 ＋同一天走別條路線 移除 D2 玉山 從13.8 km 處出發，當天返回。2.8 km，爬升 397 m，下降 397 m，約 1:50 百岳：玉山 ＋多住一晚 ＋同一天走別條路線 移除 D3 13.8 km 處 → 終點 17.4 km，爬升 1385 m，下降 2306 m，約 8:41 百岳：玉山、玉山東峰、玉山北峰 這天會先從13.8 km 處繞 8.9 km 回到13.8 km 處，再往前走。 改成直接走，不繞 ＋同一天走別條路線
+PASS 選 D2 
+PASS 搜尋百岳 
+PASS 下載 dem {"sec":12,"f":{"name":"big-1798213491994.pmtiles","size":55995951,"version":"1","added":1798213502253}}
+PASS 下載 map {"sec":58,"f":{"name":"big-1798213506072.pmtiles","size":330955200,"version":"2026.12.24","added":1798213560480}}
+PASS 地圖有圖徵 522
+PASS 沒有圖層錯誤 {"v":"2026.12.24","s":1}
+max ele 3878
+PASS 定位 {"lon":121.2818983,"lat":24.3886633,"acc":5,"ele":2895.1,"time":1798213579996,"course":null}
+PASS 螢幕開著記錄 {"state":"on","start":1798213585813,"elapsed":30664,"dist":122.29406528331093,"n":9,"alive":true,"alarms":0,"alarm":true,"limit":50,"muted":false}
+PASS 螢幕已關 
+PASS 關螢幕持續記錄 {"before":9,"after":34}
+PASS 關螢幕時偏離有警示 {"state":"on","start":1798213585813,"elapsed":112442,"dist":675.4681094175402,"n":40,"alive":true,"alarms":1,"alarm":true,"limit":50,"muted":false}
+                android.title=String (記錄中 0.7 km，0:01)|                android.text=String (偏離軌跡 122 m)|                android.title=String (Serial console enabled)|                android.text=String (Performance is impacted. To disable, check bootloader.)
+PASS 強制關閉後點還在 {"before":46,"after":{"state":"on","start":1798213585813,"elapsed":134419,"dist":873.3420616209451,"n":46,"alive":true,"alarms":0,"alarm":true,"limit":50,"muted":false}}
+PASS 可以接續 {"state":"on","start":1798213585813,"elapsed":149188,"dist":943.3373083896165,"n":52,"alive":true,"alarms":0,"alarm":true,"limit":50,"muted":false}
+PASS 存成軌跡 {"n":"記錄 2026-12-25 1546","s":[46,6],"p":[121.281647,24.388653,2904.1,1798213589622],"b":false}
+PASS 原始檔已清 
+PASS 服務已停止 
+PASS 點軌跡後自動回到目前位置 {"on":true,"a1":["距起點","5.0km","此處起通訊 −681 m／4.2 km營地 1.2 km山屋 −3.2 km／1.3 km水源 −5.0 km／14.3 km"],"a2":["剩餘距離","15.3km","前方通訊 −164 m／351 m山屋 −2.2 km／2.4 km營地 2.2 km水源 −4.0 km／15.3 km"]}
+PASS 選照片視窗 topResumedActivity=ActivityRecord{7b1563d u0 com.android.intentresolver/.ChooserActivity t9}
+PASS 標記照片 
+PASS 備份存檔 {"sv":"SAVE","bk":"已做好備份檔（17 KB），請存到雲端或傳到另一支手機"}
+PASS 備份檔在手機裡 -rw-rw---- 1 u0_a170 media_rw 16937 2026-12-25 15:49 /sdcard/Download/ridge-backup-20261225-1549.zip
+PASS 從備份檔還原 {"pf":"ridge-backup-20261225-1549.zip","t":"已還原 0 條軌跡與行程、1 個標記","top":"topResumedActivity=ActivityRecord{2586d80 u0 tw.ridge.map/.MainActivity t9}"}
+Warning: Activity not started, intent has been delivered to currently running top-most instance.
+PASS 求救頁 求救資訊 關閉  目前位置，誤差 ±5 m  北緯 24.38932 東經 121.27554  N 24°23'21.6"　E 121°16'31.9"  TWD97 X 277948　Y 2698169  TWD67（約） X 277119　Y 2698374  高度約 3104 m。在「雪山東峰」東方 357 m（直線）  撥打 119 撥打 112  報案時先說「登山求救」，再唸 WGS84 經緯度。119 打不通時改撥 112，會使用其他電信公司的訊號。  緊急聯絡人電話 傳位置簡訊給聯絡人 複製求救文字
+PASS 簡訊開啟（不送出） topResumedActivity=ActivityRecord{a8128d4 u0 com.google.android.apps.messaging/.main.MainActivity t10}
+Warning: Activity not started, its current task has been brought to the front
+PASS 撥號畫面開啟（不撥出） topResumedActivity=ActivityRecord{fc562c8 u0 com.google.android.dialer/com.android.dialer.main.impl.MainActivity t11}
+PASS 沒有撥出電話 
+Warning: Activity not started, its current task has been brought to the front
+PASS 停止定位 
+PASS 重新定位 
+PASS 飛航模式重開 
+全部通過
