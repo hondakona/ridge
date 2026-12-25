@@ -92,14 +92,15 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   };
   await tapText('#btnMark'); await zz(500);
   await pg.evaluate("(async()=>{const c=document.createElement('canvas');c.width=3000;c.height=2000;const x=c.getContext('2d');x.fillStyle='#2a7';x.fillRect(0,0,3000,2000);const b=await new Promise(r=>c.toBlob(r,'image/jpeg'));const d=new DataTransfer();d.items.add(new File([b],'a.jpg',{type:'image/jpeg'}));const f=document.querySelector('#mkFile');f.files=d.files;f.dispatchEvent(new Event('change'))})()");
-  await zz(3000); await pg.evaluate("document.querySelector('#mkName').value='測試水源'"); shot('b1'); await tapText('#mkSave'); await zz(1500);
+  await zz(3000); { const h = await pg.$('#mkAdd'); await h.scrollIntoViewIfNeeded(); await h.tap().catch(() => h.click()); await zz(4000); shot('b0'); const w = top(); ok('選照片視窗', !w.includes(PKG + '/.MainActivity'), w); adb('shell input keyevent 4'); await zz(2000); }
+  await pg.evaluate("document.querySelector('#mkName').value='測試水源'"); shot('b1'); await tapText('#mkSave'); await zz(1500);
   ok('標記照片', await pg.evaluate("ridge.marks[0]?.photos?.length") === 1);
   await tapText('#btnTracks'); await tapText('#tabs [data-t=mine]'); await tapText('#bkSave'); await zz(4000); shot('b2');
   const sv = await tapUi(/^(save|儲存)$/i); await zz(4000); const bk = await pg.evaluate("document.querySelector('#toast').textContent"); ok('備份存檔', /已做好備份檔/.test(bk), { sv, bk });
-  const file = adb('shell find /sdcard -name "ridge-backup*"').split('\n')[0].trim(); ok('備份檔在手機裡', !!file, file && adb(`shell ls -l ${file}`));
-  await pg.evaluate("ridge.marks.length=0"); await tapText('#btnTracks'); 
+  const file = adb('shell find /sdcard/ -name "ridge-backup*"').split('\n')[0].trim(); ok('備份檔在手機裡', !!file, file && adb(`shell ls -l ${file}`));
+  await pg.evaluate("ridge.marks.length=0"); await shut(); await tapText('#btnTracks'); await tapText('#tabs [data-t=mine]'); await zz(800);
   try { const h = await pg.$('#bkLoad'); await h.scrollIntoViewIfNeeded(); await h.tap().catch(() => h.click()); } catch (e) { console.log('tap', e.message.slice(0, 200)); }
-  await zz(4000); shot('b3'); const pf = await tapUi(/^ridge-backup/); await zz(5000); if (await pg.evaluate("document.querySelector('#dlgAsk').open")) await tapText('#askYes'); await zz(1500);
+  await zz(4000); shot('b3'); let pf = await tapUi(/^ridge-backup/); if (!pf) { shot('b3b'); } await zz(5000); if (await pg.evaluate("document.querySelector('#dlgAsk').open")) await tapText('#askYes'); await zz(1500);
   ok('從備份檔還原', await pg.evaluate("ridge.marks.length") === 1, { pf, t: await pg.evaluate("document.querySelector('#toast').textContent"), top: top() }); shot('b4');
   adb(`shell am start -n ${PKG}/.MainActivity`); await zz(1500); await shut();
   await tapText('#btnSOS'); await zz(2500); shot('b5'); ok('求救頁', /北緯/.test(await pg.evaluate("document.querySelector('#soLat').textContent")), await pg.evaluate("document.querySelector('#dlgSOS').innerText.replace(/\\n/g,' ').slice(0,260)"));
