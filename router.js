@@ -252,10 +252,13 @@ export async function stopsNear(getTile, z, pts) {
   for (const k of seen) {
     const [tx, ty] = k.split('/').map(Number), buf = await getTile(z, tx, ty), L = buf && readTile(buf, ['poi']).poi;
     for (const { props: p, lines } of L?.features || []) {
-      const type = stopKind(p); if (!type || !lines[0]?.[0]) continue;
-      const wx = (tx + lines[0][0][0] / L.extent) / n, wy = (ty + lines[0][0][1] / L.extent) / n;
-      const at = [wx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI], name = p.name ? String(p.name) : type;
-      out.set(type + name + at.map(v => v.toFixed(4)), { lon: at[0], lat: at[1], name, type });   // 圖磚邊緣重複的只留一筆
+      const type = stopKind(p); if (!type) continue;
+      const name = p.name ? String(p.name) : type;
+      // 屬性相同的點在圖磚裡會合併成一筆，裡面有好幾個座標，每一個都要讀
+      for (const [q] of lines) {
+        const wx = (tx + q[0] / L.extent) / n, wy = (ty + q[1] / L.extent) / n, lon = wx * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI;
+        out.set(type + name + lon.toFixed(4) + '/' + lat.toFixed(4), { lon, lat, name, type });   // 圖磚邊緣重複的只留一筆
+      }
     }
   }
   return [...out.values()];

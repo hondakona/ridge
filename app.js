@@ -1659,7 +1659,7 @@ if (window.visualViewport) {
 /* ---------- 離線搜尋 ---------- */
 const PLACE = ['山頭', '山屋', '營地', '水源', '通訊點', '地名', '步道', '地點'];
 const plain = s => s.replace(/台/g, '臺').replace(/\s+/g, '').toLowerCase();
-const NAMES_V = 2;   // 收集規則改變時加一，舊索引會在背景重建
+const NAMES_V = 3;   // 收集規則改變時加一，舊索引會在背景重建
 const names = { map: null, v: 0, list: [], busy: false, done: 0 };
 // 第一次搜尋時從魯地圖建立地名索引，存進手機；換了地圖檔才重建
 async function indexNames() {
