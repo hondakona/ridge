@@ -363,7 +363,7 @@ function renderB2() {
   if (baiyue) $('b2MissText').textContent = baiyue.peaks.filter((_, i) => !got.has(i + 1)).map(p => p[0]).join('、');
 }
 function renderTracks() {
-  $('bkBox').hidden = !!native; renderBackup();
+  $('bkBox').hidden = !!native && !native.saveChunk; renderBackup();
   const mine = S.tracks.filter(t => !t.baiyue && t.cat !== 'b2'), box = $('trackList');
   box.replaceChildren(...mine.map(t => trackRow(t, [trackInfo(t)])));
   if (!mine.length) box.innerHTML = '<p class="hint">還沒有自己的軌跡。可以匯入從健行筆記、Hikingbook 下載的 GPX。</p>';
@@ -614,7 +614,8 @@ function draw(force) {
 // 從黑畫面或背景回來時，一次補上所有更新
 function wake() { if (asleep()) return; if (S.map) { setData('rec', recData()); draw(true); drawCompass(); } render(); }
 function stopGPS() {
-  navigator.geolocation.clearWatch(S.watch); S.watch = null; S.fix = null; S.at = null; S.far = null; S.heading = null; shown.p = null; kv.set('gps', false);
+  if (native) native.stopLocation(); else navigator.geolocation.clearWatch(S.watch);
+  S.watch = null; S.fix = null; S.at = null; S.far = null; S.heading = null; shown.p = null; kv.set('gps', false);
   if (onTurn) { removeEventListener('deviceorientationabsolute', onTurn); removeEventListener('deviceorientation', onTurn); onTurn = null; compass = ''; }
   me.remove(); me._on = false; setFollow(0); setData('acc', accData()); setData('active', activeData()); drawCompass(); $('coordRow').hidden = true; render();
 }
@@ -824,7 +825,7 @@ if (native) {
     },
     heading: onHeading,
     rec() { if (S.booted) pullRec(); },
-    saved(ok) { toast(ok ? '已匯出 GPX' : '匯出失敗，請換一個位置再試'); },
+    saved(ok) { if (savedCb) return savedCb(ok); if (ok == null) return; toast(ok ? '已匯出 GPX' : '匯出失敗，請換一個位置再試'); },
     // 返回鍵：先關掉開著的視窗
     back() { const d = topDialog(); if (d) d.close(); return !!d; },
   };
@@ -1035,7 +1036,14 @@ async function sweepPhotos() {
 
 /* ---------- 備份與還原 ---------- */
 // 一個 zip：ridge-backup.json 加上照片。地圖檔太大不放，換手機時重新下載
+let savedCb = null;   // Android 存檔完成後由原生程式通知
 const deliver = async f => {
+  if (native) {
+    // 分段傳給原生程式寫檔，照片多時才不會一次佔用太多記憶體
+    const b = new Uint8Array(await f.arrayBuffer()), N = 3 * 2 ** 18;
+    for (let i = 0; i < b.length; i += N) { let s = ''; const c = b.subarray(i, i + N); for (let k = 0; k < c.length; k += 32768) s += String.fromCharCode(...c.subarray(k, k + 32768)); if (!native.saveChunk(btoa(s), i === 0)) throw new Error('手機儲存空間可能不足'); }
+    return new Promise((ok, no) => { savedCb?.(null); savedCb = r => { savedCb = null; if (r === false) no(new Error('無法寫入檔案，請換一個位置')); else ok(!!r); }; native.saveDone(f.name, f.type); });
+  }
   if (ios && navigator.canShare?.({ files: [f] })) {
     try { await navigator.share({ files: [f] }); return true; } catch (e) { if (e.name === 'AbortError') return false; if (e.name === 'NotAllowedError') return null; }
   }
@@ -1735,7 +1743,7 @@ function render() {
   if (st.textContent !== msg) st.textContent = msg;
   st.className = bad ? stale ? 'bad stale' : 'bad' : '';
   me?.getElement().classList.toggle('old', !!stale);
-  if (S.fix) { $('coordRow').hidden = !!S.plan; $('gpsOff').hidden = !!native || S.rec?.state === 'on'; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
+  if (S.fix) { $('coordRow').hidden = !!S.plan; $('gpsOff').hidden = (!!native && !native.stopLocation) || S.rec?.state === 'on'; $('coord').textContent = `${S.fix.lat.toFixed(5)}, ${S.fix.lon.toFixed(5)}（±${Math.round(S.fix.acc)} m）複製座標`; }
   if (S.plan) return void (closed || renderPlan());
   if (!r || closed) return;
   renderDayBar();
