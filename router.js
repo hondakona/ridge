@@ -233,8 +233,17 @@ class Heap {
   }
 }
 
-/* ---------- 路線旁的山屋與營地 ---------- */
-export async function campsNear(getTile, z, pts) {
+/* ---------- 路線旁的山屋、營地、水源與通訊點 ---------- */
+// 直接讀圖磚，地圖上看得到的就找得到。回傳種類名稱，不是這四種就回傳空字串
+export function stopKind(p) {
+  const n = p.name == null ? '' : String(p.name);
+  if (p.information === 'mobile' || /通訊/.test(n)) return '通訊點';   // 地圖上的電話圖示
+  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || /山屋|山莊|避難/.test(n)) return '山屋';
+  if (p.tourism === 'camp_site' || /營地/.test(n)) return '營地';
+  if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || /水源/.test(n)) return '水源';
+  return '';
+}
+export async function stopsNear(getTile, z, pts) {
   const n = 2 ** z, seen = new Set(), out = new Map();
   for (const [lon, lat] of pts) {
     const x = (lon + 180) / 360 * n, y = (1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n;
@@ -242,12 +251,14 @@ export async function campsNear(getTile, z, pts) {
   }
   for (const k of seen) {
     const [tx, ty] = k.split('/').map(Number), buf = await getTile(z, tx, ty), L = buf && readTile(buf, ['poi']).poi;
-    for (const { type, props: p, lines } of L?.features || []) {
-      const hut = ['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut', camp = p.tourism === 'camp_site';
-      if (type !== 1 || !(hut || camp)) continue;
-      const wx = (tx + lines[0][0][0] / L.extent) / n, wy = (ty + lines[0][0][1] / L.extent) / n;
-      const at = [wx * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI], name = p.name || (hut ? '山屋' : '營地');
-      out.set(name + at.map(v => v.toFixed(4)), { lon: at[0], lat: at[1], name, hut });
+    for (const { props: p, lines } of L?.features || []) {
+      const type = stopKind(p); if (!type) continue;
+      const name = p.name ? String(p.name) : type;
+      // 屬性相同的點在圖磚裡會合併成一筆，裡面有好幾個座標，每一個都要讀
+      for (const [q] of lines) {
+        const wx = (tx + q[0] / L.extent) / n, wy = (ty + q[1] / L.extent) / n, lon = wx * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * wy))) * 180 / Math.PI;
+        out.set(type + name + lon.toFixed(4) + '/' + lat.toFixed(4), { lon, lat, name, type });   // 圖磚邊緣重複的只留一筆
+      }
     }
   }
   return [...out.values()];
