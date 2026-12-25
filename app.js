@@ -580,6 +580,7 @@ function match() {
   const a = locate(S.route, [S.fix.lon, S.fix.lat], last, lo, hi);
   S.far = a?.off ?? null;
   S.at = a && a.off < 2000 ? a : null;
+  backToLive();
   if (S.at && S.at.off < OFF_ROUTE) try { localStorage.progress = JSON.stringify([S.active, S.at.at, Date.now()]); } catch {}
 }
 // App 被系統關掉再打開時，接續原本的進度（去回同路才不會算錯）
@@ -681,6 +682,7 @@ function onHeading(h) {
 $('btnLocate').onclick = async () => {
   startCompass();                       // iOS 規定要在點擊當下要求羅盤權限
   if (S.watch == null) startGPS();
+  if (S.inspect != null) letGo();
   setFollow(S.follow === 0 ? 1 : S.follow === 1 ? 2 : 1);
   if (S.follow === 2 && S.heading == null) setTimeout(compassHelp, 1200);   // 給羅盤一點時間回報
   kv.set('gps', true); draw(true); render();
@@ -834,7 +836,10 @@ if (native) {
 
 /* ---------- 點選軌跡 ---------- */
 // 點地圖上的軌跡：剖面圖標出對應點；選兩點時則當作端點
-let inspectOff;
+let inspectOff, tapAt = 0;
+const letGo = () => { S.inspect = null; setData('cursor', cursorData()); };
+// 定位中點選軌跡只是暫時查看，20 秒後回到目前位置，免得里程停在點選的那一點
+function backToLive() { if (S.inspect != null && tapAt && Date.now() - tapAt > 20000 && S.at?.off < 200 && S.fix && Date.now() - S.fix.time < STALE * 1000 && !topDialog()) letGo(); }
 function tapMap(e) {
   const m = S.showMarks && S.map.getLayer('x-mark') && S.map.queryRenderedFeatures([[e.point.x - 14, e.point.y - 14], [e.point.x + 14, e.point.y + 14]], { layers: ['x-mark'] })[0];
   if (m && !S.pick && !S.dayPick && !S.plan) return openMark(S.marks.find(x => x.id === m.properties.id));
@@ -856,7 +861,7 @@ function tapMap(e) {
   if (!ok.length) return toast('這點不在選取的兩點之間');
   // 去回同路時，再點一次同個位置會切換去程與回程
   const i = ok.findIndex(p => S.inspect != null && Math.abs(p.at - S.inspect) < Math.max(60, r.length * .004));
-  S.inspect = ok[(i + 1) % ok.length].at;
+  S.inspect = ok[(i + 1) % ok.length].at; tapAt = Date.now();
   if (ok.length > 1) toast(`這裡會經過 ${ok.length} 次，目前是第 ${(i + 1) % ok.length + 1} 次。再點一次可切換`);
   setFollow(0); setData('cursor', cursorData()); render();
 }
@@ -1161,24 +1166,25 @@ async function loadAhead() {
   } catch (e) { console.error(e); ahead.key = key; ahead.list = []; } finally { ahead.busy = false; }
   if (S.route) render(); if ($('dlgAhead').open) renderAhead();
 }
-// 從哪裡看到哪裡：有定位在路線上就從目前位置，否則從起點（或當天起點）
+// 從哪裡看到哪裡：點了軌跡就從那一點，有定位在路線上就從目前位置，否則從起點（或當天起點）
 function aheadSpan() {
   const [lo, hi] = S.day && S.range ? S.range : [0, S.route.length], live = S.at && S.at.off < 200 && S.at.at >= lo && S.at.at <= hi;
-  return { from: live ? S.at.at : lo, to: hi, live };
+  if (S.inspect != null && S.inspect >= lo && S.inspect <= hi) return { from: S.inspect, to: hi, label: '此處起', where: '點選的位置' };
+  return { from: live ? S.at.at : lo, to: hi, label: live ? '前方' : '從起點', where: live ? '目前位置' : S.day ? '當天起點' : '起點' };
 }
 const aheadList = () => { const { from, to } = aheadSpan(); return ahead.list.filter(x => x.at > from + 15 && x.at <= to + 1); };
 function renderAheadBar() {
   if (ahead.key !== aheadKey()) loadAhead();
-  const box = $('ahead'), g = { 水源: '水源', 山屋: '山屋', 營地: '營地', 通訊點: '通訊', 危險: '危險', 岔路: '岔路' }, seen = new Set(), from = aheadSpan().from, out = [];
+  const box = $('ahead'), g = { 水源: '水源', 山屋: '山屋', 營地: '營地', 通訊點: '通訊', 危險: '危險', 岔路: '岔路' }, seen = new Set(), { from, label } = aheadSpan(), out = [];
   if (ahead.key === aheadKey()) for (const x of aheadList()) if (g[x.type] && !seen.has(x.type)) { seen.add(x.type); out.push([x.type, `${g[x.type]} ${km(x.at - from).join(' ')}`]); }
   box.hidden = !out.length || S.pick || S.dayPick || (S.range && !S.day); if (box.hidden) return;
-  const text = (aheadSpan().live ? '前方' : '沿途') + out.map(x => x[1]).join(); if (box.dataset.t === text) return; box.dataset.t = text;
-  const b = document.createElement('b'); b.textContent = aheadSpan().live ? '前方' : '沿途';
+  const text = label + out.map(x => x[1]).join(); if (box.dataset.t === text) return; box.dataset.t = text;
+  const b = document.createElement('b'); b.textContent = label;
   box.replaceChildren(b, ...out.map(([type, s]) => { const e = document.createElement('span'); e.textContent = s; e.style.color = kind(type).color; return e; }));
 }
 function renderAhead() {
-  const { from, to, live } = aheadSpan(), r = S.route, list = aheadList();
-  $('ahInfo').textContent = `${current().name}${S.day ? ` D${S.day}` : ''}，從${live ? '目前位置' : S.day ? '當天起點' : '起點'}到終點還有 ${km(to - from).join(' ')}。`;
+  const { from, to, where } = aheadSpan(), r = S.route, list = aheadList();
+  $('ahInfo').textContent = `${current().name}${S.day ? ` D${S.day}` : ''}，從${where}到終點還有 ${km(to - from).join(' ')}。`;
   $('ahList').replaceChildren(...list.map(x => {
     const v = between(r, from, x.at), b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     b.className = 'item'; n.textContent = x.name === x.type ? x.name : `${x.name}`;
@@ -1892,7 +1898,7 @@ function drawProfile(r) {
   const hide = () => { inspectOff = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
 }
 addEventListener('resize', render);
-setInterval(() => { if (!document.hidden) render(); }, 5000);
+setInterval(() => { if (!document.hidden) { backToLive(); render(); } }, 5000);
 
 /* ---------- 啟動 ---------- */
 $('btnTracks').onclick = () => { $('q').value = ''; renderTracks(); showTab(tabOf(current()) || S.tab || 'b1'); show('dlgTracks'); };
