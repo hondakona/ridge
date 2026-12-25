@@ -83,6 +83,14 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   ok('存成軌跡', /^記錄/.test(t.n) && t.p.length === 4, t); ok('原始檔已清', (await st()).state === 'idle');
   ok('服務已停止', !/ServiceRecord.*TrackService/.test(adb(`shell dumpsys activity services ${PKG}`)));
   await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  // 點過軌跡之後，走動時里程要回到目前位置
+  {
+    const left = () => pg.evaluate("[document.querySelector('#lLeft').textContent,document.querySelector('#nLeft').textContent,document.querySelector('#ahead').textContent]");
+    await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())"); await walk(2);
+    const q = await pg.evaluate("(()=>{const p=ridge.route.pts[Math.floor(ridge.route.pts.length*.3)];ridge.map.jumpTo({center:[p[0],p[1]],zoom:15});const a=ridge.map.project([p[0],p[1]]);return [a.x,a.y]})()");
+    await zz(2500); await pg.touchscreen.tap(q[0], q[1]).catch(() => pg.mouse.click(q[0], q[1])); await zz(1500); const a1 = await left(), on = await pg.evaluate('ridge.inspect!=null');
+    await walk(11); const a2 = await left(); ok('點軌跡後自動回到目前位置', on && await pg.evaluate('ridge.inspect==null') && a2[0].startsWith('剩餘'), { on, a1, a2 }); shot('c1');
+  }
   // 標記照片、備份、還原、求救頁、停止定位
   const top = () => (adb('shell dumpsys activity activities').match(/(topResumedActivity|mResumedActivity|ResumedActivity)[=:].*/) || [''])[0];
   const shut = () => pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
