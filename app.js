@@ -1148,7 +1148,7 @@ $('soCopy').onclick = async () => { if (!S.fix) return toast('還沒有定位到
 // 路線旁的水源、山屋、營地、通訊點與自己的標記。資料來自地名索引，沒有索引時只有山屋和標記
 const ahead = { key: null, busy: false, list: [] };
 let marksVer = 0;
-const aheadKey = () => `${S.active}/${Math.round(S.route.length)}/${marksVer}/${names.map}`;
+const aheadKey = () => `${S.active}/${Math.round(S.route.length)}/${marksVer}/${names.map}/${names.v}`;
 async function loadAhead() {
   const key = aheadKey(); if (ahead.key === key || ahead.busy) return; ahead.busy = true;
   try {
@@ -1174,7 +1174,7 @@ function aheadSpan() {
 }
 // 剛走過 100 公尺內的也列出來，距離以負值表示。從起點算的時候沒有「走過」
 const PASSED = 100;
-const aheadList = () => { const { from, to, label } = aheadSpan(), min = label === '從起點' ? from + 15 : from - PASSED; return ahead.list.filter(x => x.at >= min && x.at <= to + 1); };
+const aheadList = () => { const { from, to, label } = aheadSpan(), min = label === '從起點' ? from + 15 : from - PASSED; return ahead.list.filter(x => x.at >= min && x.at <= to + 60); };   // 過夜的山屋常比當天終點多幾公尺
 const signed = d => (Math.round(d) < 0 ? '−' : '') + km(Math.abs(d)).join(' ');
 function renderAheadBar() {
   if (ahead.key !== aheadKey()) loadAhead();
@@ -1659,20 +1659,23 @@ if (window.visualViewport) {
 /* ---------- 離線搜尋 ---------- */
 const PLACE = ['山頭', '山屋', '營地', '水源', '通訊點', '地名', '步道', '地點'];
 const plain = s => s.replace(/台/g, '臺').replace(/\s+/g, '').toLowerCase();
-const names = { map: null, list: [], busy: false, done: 0 };
+const NAMES_V = 2;   // 收集規則改變時加一，舊索引會在背景重建
+const names = { map: null, v: 0, list: [], busy: false, done: 0 };
 // 第一次搜尋時從魯地圖建立地名索引，存進手機；換了地圖檔才重建
 async function indexNames() {
-  if (!S.pm.map || names.busy || names.map === S.files.map.name) return;
-  if (await loadNames()) return renderSearch();
-  const map = S.files.map.name;
-  names.busy = true; names.list = []; names.done = 0; renderSearch();
-  const w = new Worker('search-worker.js'), end = msg => { w.terminate(); names.busy = false; if (msg) { toast(msg); $('sHint').textContent = msg; } };
+  if (!S.pm.map || names.busy || (names.map === S.files.map.name && names.v === NAMES_V)) return;
+  if (await loadNames() && names.v === NAMES_V) return renderSearch();
+  if (names.busy) return;
+  const map = S.files.map.name, old = names.map === map && names.list.length > 0, fresh = [];   // 重建時先沿用舊的
+  names.busy = true; names.done = 0; if (!old) names.list = []; renderSearch();
+  const w = new Worker('search-worker.js'), end = msg => { w.terminate(); names.busy = false; if (msg && !old) { toast(msg); $('sHint').textContent = msg; } };
   w.onerror = () => end('這個瀏覽器無法建立地名索引。仍可搜尋百岳、軌跡和標記');
   w.onmessage = ({ data }) => {
     if (data.error) return end('建立地名索引失敗：' + data.error);
-    for (const x of data.add) names.list.push([...x, plain(x[0])]);
+    if (S.files.map?.name !== map) return end();
+    for (const x of data.add) (old ? fresh : names.list).push([...x, plain(x[0])]);
     names.done = data.done / data.total;
-    if (data.end) { end(); names.map = map; kv.set('names', { map, list: names.list.map(x => x.slice(0, 5)) }).catch(() => {}); }
+    if (data.end) { end(); if (old) names.list = fresh; names.map = map; names.v = NAMES_V; kv.set('names', { map, v: NAMES_V, list: names.list.map(x => x.slice(0, 5)) }).catch(() => {}); if (S.route) render(); }
     renderSearch(!data.end);
   };
   w.postMessage({ name: map, box: [117.9, 21.5, 122.7, 26.6] });
@@ -1681,7 +1684,7 @@ async function indexNames() {
 async function loadNames() {
   if (!S.pm.map || names.busy) return false; const map = S.files.map.name; if (names.map === map) return true;
   const old = await kv.get('names').catch(() => null); if (old?.map !== map || names.busy) return false;
-  names.map = map; names.list = old.list.map(x => [...x, plain(x[0])]); return true;
+  names.map = map; names.v = old.v || 1; names.list = old.list.map(x => [...x, plain(x[0])]); return true;
 }
 function findPlaces(text) {
   const c = text.match(/^\s*(-?\d+(?:\.\d+)?)\s*[,，\s]\s*(-?\d+(?:\.\d+)?)\s*$/);
@@ -1963,7 +1966,7 @@ async function registerSW() {
   else try { if (await web.load()) { recScreen(true); startGPS(); toast('已接續剛才的記錄，中斷的時段會留下缺口'); } } catch (e) { console.error(e); }
   pullRec();
   if (S.watch == null && await kv.get('gps').catch(() => 0)) startGPS();
-  setTimeout(async () => { if (await loadNames()) render(); sweepPhotos().catch(e => console.error(e)); }, 1500);
+  setTimeout(async () => { if (await loadNames()) { render(); if (names.v !== NAMES_V && S.rec?.state !== 'on') indexNames(); } sweepPhotos().catch(e => console.error(e)); }, 1500);
   await renderChecks();
 })();
 window.ridge = S;

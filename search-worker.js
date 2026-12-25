@@ -6,7 +6,7 @@ function kindOf(layer, p) {
   if (layer === 'ele_point') return 0;
   if (layer === 'place') return 5;
   if (layer === 'hiking_route') return 6;
-  if (/通訊點|通訊/.test(p.name)) return 4;
+  if (p.information === 'mobile' || /通訊點|通訊/.test(p.name)) return 4;   // 地圖上的電話圖示
   if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || /山屋|山莊|避難/.test(p.name)) return 1;
   if (p.tourism === 'camp_site' || /營地/.test(p.name)) return 2;
   if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || /水源/.test(p.name)) return 3;
@@ -23,11 +23,13 @@ onmessage = async ({ data: { name, box } }) => {
       const x = x0 + i % (x1 - x0 + 1), y = y0 + Math.floor(i / (x1 - x0 + 1)), t = await P.getZxy(z, x, y); if (!t) return;
       const L = readTile(t.data, ['ele_point', 'poi', 'place', 'hiking_route']);
       for (const layer in L) for (const { props: p, lines } of L[layer].features) {
-        const q = lines[0]?.[0]; if (!q || p.name == null || p.name === '') continue;
-        p.name = String(p.name); const k = kindOf(layer, p); if (k < 0) continue;
+        const q = lines[0]?.[0]; if (!q) continue;
+        // 山屋、營地、水源、通訊點沒有名字也要收，用種類當名字
+        const bare = p.name == null || p.name === ''; p.name = bare ? '' : String(p.name); const k = kindOf(layer, p); if (k < 0) continue;
+        if (bare) { if (k < 1 || k > 4) continue; p.name = ['', '山屋', '營地', '水源', '通訊點'][k]; }
         const lon = (x + q[0] / L[layer].extent) / n * 360 - 180, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * (y + q[1] / L[layer].extent) / n))) * 180 / Math.PI;
-        // 圖磚邊緣會重複；步道只留每 10 公里左右一筆
-        const g = k === 6 ? 10 : 400, a = Math.round(lon * g), b = Math.round(lat * g), id = (i, j) => `${k}|${p.name}|${i}|${j}`;
+        // 圖磚邊緣會重複，相距幾公尺；同名的通訊點、水源常常連續好幾個，所以這幾種只合併 20 公尺內的。步道只留每 10 公里左右一筆
+        const g = k === 6 ? 10 : k >= 1 && k <= 4 ? 10000 : 400, a = Math.round(lon * g), b = Math.round(lat * g), id = (i, j) => `${k}|${p.name}|${i}|${j}`;
         let dup = false; for (let i = a - 1; i <= a + 1 && !dup; i++) for (let j = b - 1; j <= b + 1; j++) if (seen.has(id(i, j))) { dup = true; break; }
         if (dup) continue; seen.add(id(a, b));
         const ele = parseFloat(p.ele); out.push([p.name, k, +lon.toFixed(5), +lat.toFixed(5), Number.isFinite(ele) ? Math.round(ele) : null]);
