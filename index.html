@@ -19,6 +19,7 @@
   <button id="btnTracks" class="pill"><small id="trackHint" hidden>選擇軌跡</small><span id="trackName">選擇或匯入軌跡</span><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
   <div class="side">
   <div class="stack">
+    <button id="btnSOS" aria-label="求救資訊">SOS</button>
     <button id="btnSearch" aria-label="搜尋地點"><svg viewBox="0 0 24 24"><circle cx="10.500" cy="10.500" r="7"/><path d="m15.800 15.800 5.200 5.200"/></svg></button>
     <button id="btnLayers" aria-label="圖層"><svg viewBox="0 0 24 24"><path d="M12 3 2.5 8 12 13l9.500-5zM2.500 12.500 12 17.500l9.500-5M2.500 16.800 12 21.800l9.500-5"/></svg></button>
     <button id="btnOffline" aria-label="離線資料"><svg viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/></svg><i id="dot"></i></button>
@@ -56,6 +57,7 @@
         <div class="ud"><p><b id="nUp">–</b><span id="lUp">剩餘爬升</span></p><p><b id="nDown">–</b><span id="lDown">剩餘下降</span></p></div>
         <div id="cell3"><b id="nEle">–</b><span id="lEle">目前海拔</span></div>
       </div>
+      <button id="ahead" aria-label="前方的水源、山屋與通訊點" hidden></button>
       <div class="ph"><button id="btnProfile" aria-expanded="true" aria-controls="profile">高度剖面<svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
         <span id="pInfo"></span>
         <button id="btnDays">分天</button>
@@ -65,7 +67,7 @@
       <p id="noEle" hidden>這條軌跡沒有高度資料。匯入高程檔後會自動補上。</p>
     </div>
     <div id="spot" hidden><button id="spotText"></button><button id="spotMark">加標記</button><button id="spotX" aria-label="清除點選處">✕</button></div>
-    <button id="coord" hidden></button>
+    <div id="coordRow" hidden><button id="coord"></button><button id="gpsOff">停止定位</button></div>
   </section>
 </div>
 
@@ -75,6 +77,12 @@
     <button class="primary" data-import>匯入 GPX</button>
     <button class="second" id="planNew">在地圖上規劃新路線</button>
     <div id="trackList"></div>
+    <div id="bkBox"><h3>備份與轉移</h3>
+      <p class="hint" id="bkInfo"></p>
+      <button class="second" id="bkSave">備份成一個檔案</button>
+      <button class="second" id="bkLoad">從備份檔還原</button>
+      <p class="hint">包含軌跡、分天行程、標記和照片，不含地圖。資料只存在這支手機，清除瀏覽器資料就會消失，請定期備份。</p>
+    </div>
     <h3>到其他網站找實走 GPX</h3>
     <p class="hint">在網站上登入並下載 GPX 後，回到這裡匯入。</p>
     <p class="links"><a href="https://hiking.biji.co/index.php?q=trail&amp;act=gpx_list" target="_blank" rel="noopener">健行筆記 GPX</a><a href="https://hikingbook.net" target="_blank" rel="noopener">Hikingbook</a></p>
@@ -100,7 +108,7 @@
     <label class="row">在地圖上顯示標記<input type="checkbox" id="mkShow"></label>
     <div id="mkList"></div>
     <button class="second" id="mkExport">匯出全部標記（GPX）</button>
-    <p class="hint">標記只存在這支手機。匯出軌跡時，路線旁 200 公尺內的標記會一起匯出。</p>
+    <p class="hint">標記和照片只存在這支手機。匯出 GPX 不含照片，要一起保留請到「我的軌跡」使用備份。</p>
   </section>
 </dialog>
 
@@ -109,8 +117,41 @@
   <div id="mkTypes" role="radiogroup" aria-label="標記種類"></div>
   <label class="field">名稱<input id="mkName" autocomplete="off" maxlength="40"></label>
   <label class="field">備註<textarea id="mkNote" rows="2" maxlength="500" placeholder="例如：水量小，雨後才有"></textarea></label>
+  <div id="mkPhotos" hidden></div>
+  <button class="second" id="mkAdd">加照片</button>
+  <input id="mkFile" type="file" accept="image/*" multiple hidden>
   <button class="primary" id="mkSave">儲存標記</button>
   <button class="danger" id="mkDel">刪除標記</button>
+</dialog>
+
+<dialog id="dlgPhoto"><header><h2>照片</h2><button data-close>完成</button></header>
+  <img id="phImg" alt="標記的照片">
+  <button class="danger" id="phDel">移除這張照片</button>
+</dialog>
+
+<dialog id="dlgSOS"><header><h2>求救資訊</h2><button data-close>關閉</button></header>
+  <p id="soState" role="status"></p>
+  <div id="soData">
+    <p class="big"><span id="soLat"></span><span id="soLon"></span></p>
+    <p class="hint" id="soDms"></p>
+    <p class="so"><small>TWD97<span id="soZone"></span></small><b id="so97"></b></p>
+    <p class="so"><small>TWD67（約）</small><b id="so67"></b></p>
+    <p class="hint" id="soEle"></p>
+  </div>
+  <div class="call"><a class="primary red" href="tel:119">撥打 119</a><a class="primary red" href="tel:112">撥打 112</a></div>
+  <p class="hint">報案時先說「登山求救」，再唸 WGS84 經緯度。119 打不通時改撥 112，會使用其他電信公司的訊號。</p>
+  <label class="field">緊急聯絡人電話<input id="soPhone" type="tel" autocomplete="off" placeholder="先填好，簡訊會直接帶入"></label>
+  <a class="primary" id="soSms" href="sms:">傳位置簡訊給聯絡人</a>
+  <button class="second" id="soCopy">複製求救文字</button>
+  <p class="hint">這裡不會自動通知任何人，也不會自動送出簡訊。建議另外安裝消防署的 119 報案 App。</p>
+</dialog>
+
+<dialog id="dlgAhead"><header><h2>前方有什麼</h2><button data-close>完成</button></header>
+  <p class="hint" id="ahInfo"></p>
+  <div id="ahList"></div>
+  <p class="hint" id="ahNote"></p>
+  <button class="primary" id="ahIndex">建立地名索引</button>
+  <p class="hint">資料取自地圖與你的標記。水源可能乾涸，通訊點也不保證有訊號，請另外準備。</p>
 </dialog>
 
 <dialog id="dlgPlan"><header><h2>儲存路線</h2><button data-close>取消</button></header>
