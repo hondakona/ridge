@@ -8,6 +8,8 @@ export function dist(a, b) {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+// 匯出時把分天行程寫在 GPX 的擴充欄位，其他 App 會略過
+export const RIDGE = 'https://hondakona.github.io/ridge/gpx';
 export function parseGPX(text, fallbackName) {
   const doc = new DOMParser().parseFromString(text, 'application/xml');
   if (doc.getElementsByTagName('parsererror').length) throw new Error('GPX 檔案內容損壞，無法讀取');
@@ -33,7 +35,7 @@ export function parseGPX(text, fallbackName) {
   const out = src.map(el => ({
     name: child(el, 'name') || base,
     segs: trks.length ? lines(el, 'trkseg', 'trkpt') : lines(el, null, 'rtept'),
-    wpts: [],
+    wpts: [], ridge: el.getElementsByTagNameNS(RIDGE, 'plan')[0]?.textContent,
   })).filter(t => t.segs.length);
   if (!out.length && !wpts.length) throw new Error('這個 GPX 裡沒有軌跡或航點');
   if (!out.length) out.push({ name: base, segs: [], wpts: [] });

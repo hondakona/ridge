@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
+import { parseGPX, RIDGE, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
 import { Trails, stopsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { twd97, twd67, dms } from './coords.js';
@@ -432,20 +432,28 @@ async function importFiles(files) {
 }
 async function importGPX(text, file) {
   if (!/<gpx[\s>]/i.test(text.slice(0, 5000))) throw new Error('不支援這種檔案。可以匯入 GPX、PMTiles 或魯地圖樣式 zip');
-  let id;
+  let id, lost = false, got = 0;
   const list = parseGPX(text, file.replace(/\.gpx$/i, ''));
   // 由稜線匯出、只有標記的檔案，直接放回標記清單
   if (/<gpx[^>]*creator="Ridge"/.test(text.slice(0, 1000)) && list.length === 1 && !list[0].segs.length) return importMarks(list[0].wpts);
-  for (const t of list) {
+  for (const { ridge, ...t } of list) {
+    const plan = ridge && readPlan(ridge, t); if (ridge && !plan) lost = true;
     const n = t.segs.flat().length;
     const same = S.importTo && S.tracks.find(x => x.cat === S.importTo && x.name === t.name && x.segs.flat().length === n);
-    if (same) { id ??= same.id; continue; }
+    if (same) {
+      id ??= same.id;
+      if (plan && !same.days?.length && !same.trips?.length) { Object.assign(same, plan); await tracks.put(same); got = (plan.days?.length || 0) + 1; }
+      continue;
+    }
     // 百岳2 可能一次匯入很多條，預設不全部疊在地圖上
-    const rec = { ...t, id: crypto.randomUUID(), shown: !S.importTo, added: Date.now(), cat: S.importTo };
+    const rec = { ...t, id: crypto.randomUUID(), shown: !S.importTo, added: Date.now(), cat: S.importTo, ...plan };
+    if (plan?.days?.length) got = plan.days.length + 1;
     if (S.importTo) rec.peaks = peaksOn(rec);
     await fillEle(rec); await tracks.put(rec); S.tracks.unshift(rec); id ??= rec.id;
   }
   navigator.storage?.persist?.();
+  if (lost) setTimeout(() => toast('路線已匯入，但檔案裡的分天行程和路線對不起來，沒有一起匯入'), 300);
+  else if (got) setTimeout(() => toast(`已匯入，包含 ${got} 天的分天行程`), 300);
   return id;
 }
 async function importZip(f) {
@@ -714,11 +722,28 @@ $('btnAwake').onclick = async () => {
 /* ---------- 匯出 GPX ---------- */
 const xml = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 const wpt = w => `<wpt lat="${w.lat}" lon="${w.lon}">${w.ele == null ? '' : `<ele>${Math.round(w.ele * 10) / 10}</ele>`}${w.time ? `<time>${new Date(w.time).toISOString()}</time>` : ''}<name>${xml(w.name)}</name>${w.note ? `<desc>${xml(w.note)}</desc>` : ''}${w.type ? `<type>${xml(w.type)}</type>` : ''}</wpt>\n`;
+// 分天行程、已儲存的走法、規劃點都跟著匯出，匯入時才能還原
+const PLAN = ['days', 'trips', 'combo', 'sides', 'bases', 'joined', 'keepDetour', 'plan', 'demEle'];
+function planXML(t) {
+  if (!t.days?.length && !t.trips?.length && !t.combo && !t.plan) return '';
+  const d = { v: 1, len: buildRoute(t).length }; for (const k of PLAN) if (t[k] != null) d[k] = t[k];
+  return `<extensions><ridge:plan xmlns:ridge="${RIDGE}">${xml(JSON.stringify(d))}</ridge:plan></extensions>\n`;
+}
+// 讀回匯出的行程。內容不完整，或路線被別的程式改過、對不起來，就回傳 null
+function readPlan(text, t) {
+  let d; try { d = JSON.parse(text); } catch { return null; }
+  const num = Number.isFinite, arr = Array.isArray, str = x => typeof x === 'string', pts = l => arr(l) && l.length > 0 && l.every(p => arr(p) && num(p[0]) && num(p[1]));
+  const okDays = l => arr(l) && l.every(x => x && num(x.at) && str(x.name)), okSides = (l = []) => arr(l) && l.every(s => s && num(s.from) && num(s.to) && str(s.name) && (s.pts == null || pts(s.pts))), okBases = (l = []) => arr(l) && l.every(s => s && num(s.from) && num(s.to) && pts(s.pts));
+  const okTrip = x => x && str(x.id) && str(x.name) && okDays(x.days) && (!x.full || (arr(x.full.segs) && x.full.segs.every(pts) && num(x.full.len) && okSides(x.full.sides) && okBases(x.full.bases)));
+  if (d?.v !== 1 || !(Math.abs(d.len - buildRoute(t).length) < 5) || !okDays(d.days ?? []) || !okSides(d.sides) || !okBases(d.bases) || !(d.trips == null || (arr(d.trips) && d.trips.every(okTrip)))) return null;
+  if (d.plan && !(pts(d.plan.via) && arr(d.plan.legs) && d.plan.legs.every(l => l && pts(l.pts)))) delete d.plan;
+  const out = {}; for (const k of PLAN) if (d[k] != null) out[k] = d[k]; return out;
+}
 function toGPX(t) {
   const pt = p => `<trkpt lat="${p[1]}" lon="${p[0]}">${p[2] == null ? '' : `<ele>${p[2]}</ele>`}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ridge" xmlns="http://www.topografix.com/GPX/1/1">\n` +
     [...t.wpts, ...marksBy(t)].map(wpt).join('') +
-    (!t.segs.length ? '</gpx>\n' : `<trk><name>${xml(t.name)}</name>\n${t.segs.map(s => `<trkseg>\n${s.map(pt).join('\n')}\n</trkseg>`).join('\n')}\n</trk></gpx>\n`);
+    (!t.segs.length ? '</gpx>\n' : `<trk><name>${xml(t.name)}</name>\n${planXML(t)}${t.segs.map(s => `<trkseg>\n${s.map(pt).join('\n')}\n</trkseg>`).join('\n')}\n</trk></gpx>\n`);
 }
 async function exportGPX(t) {
   const name = t.name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.gpx', text = toGPX(t);
