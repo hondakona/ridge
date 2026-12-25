@@ -1172,11 +1172,21 @@ function aheadSpan() {
   if (S.inspect != null && S.inspect >= lo && S.inspect <= hi) return { from: S.inspect, to: hi, label: '此處起', where: '點選的位置' };
   return { from: live ? S.at.at : lo, to: hi, label: live ? '前方' : '從起點', where: live ? '目前位置' : S.day ? '當天起點' : '起點' };
 }
-const aheadList = () => { const { from, to } = aheadSpan(); return ahead.list.filter(x => x.at > from + 15 && x.at <= to + 1); };
+// 剛走過 100 公尺內的也列出來，距離以負值表示。從起點算的時候沒有「走過」
+const PASSED = 100;
+const aheadList = () => { const { from, to, label } = aheadSpan(), min = label === '從起點' ? from + 15 : from - PASSED; return ahead.list.filter(x => x.at >= min && x.at <= to + 1); };
+const signed = d => (Math.round(d) < 0 ? '−' : '') + km(Math.abs(d)).join(' ');
 function renderAheadBar() {
   if (ahead.key !== aheadKey()) loadAhead();
   const box = $('ahead'), g = { 水源: '水源', 山屋: '山屋', 營地: '營地', 通訊點: '通訊', 危險: '危險', 岔路: '岔路' }, seen = new Set(), { from, label } = aheadSpan(), out = [];
-  if (ahead.key === aheadKey()) for (const x of aheadList()) if (g[x.type] && !seen.has(x.type)) { seen.add(x.type); out.push([x.type, `${g[x.type]} ${km(x.at - from).join(' ')}`]); }
+  // 每一種只顯示最近的一個；剛走過的和前方的都有時，取比較近的
+  if (ahead.key === aheadKey()) {
+    const list = aheadList().filter(x => g[x.type]);
+    for (const x of list) if (!seen.has(x.type)) {
+      seen.add(x.type); const next = list.find(y => y.type === x.type && y.at >= from), y = x.at < from && next && next.at - from < from - x.at ? next : x;
+      out.push([y.type, `${g[y.type]} ${signed(y.at - from)}`]);
+    }
+  }
   box.hidden = !out.length || S.pick || S.dayPick || (S.range && !S.day); if (box.hidden) return;
   const text = label + out.map(x => x[1]).join(); if (box.dataset.t === text) return; box.dataset.t = text;
   const b = document.createElement('b'); b.textContent = label;
@@ -1186,9 +1196,9 @@ function renderAhead() {
   const { from, to, where } = aheadSpan(), r = S.route, list = aheadList();
   $('ahInfo').textContent = `${current().name}${S.day ? ` D${S.day}` : ''}，從${where}到終點還有 ${km(to - from).join(' ')}。`;
   $('ahList').replaceChildren(...list.map(x => {
-    const v = between(r, from, x.at), b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
+    const gone = x.at < from, v = gone ? null : between(r, from, x.at), b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     b.className = 'item'; n.textContent = x.name === x.type ? x.name : `${x.name}`;
-    s.textContent = [`${km(x.at - from).join(' ')}`, r.max == null ? '' : `爬升 ${Math.round(v.up)} m`, `約\u00a0${clock(v.est)}`, x.off > 40 ? `離路線 ${Math.round(x.off)} m` : '', x.mine ? '我的標記' : '', x.note].filter(Boolean).join('，');
+    s.textContent = [signed(x.at - from), ...(gone ? ['剛走過'] : [r.max == null ? '' : `爬升 ${Math.round(v.up)} m`, `約\u00a0${clock(v.est)}`]), x.off > 40 ? `離路線 ${Math.round(x.off)} m` : '', x.mine ? '我的標記' : '', x.note].filter(Boolean).join('，');
     t.append(n, s); b.append(icon(kind(x.type)), t);
     b.onclick = () => { $('dlgAhead').close(); setFollow(0); S.map.stop(); S.map.easeTo({ center: [x.lon, x.lat], zoom: Math.max(14.5, S.map.getZoom()) }); showSpot(x.lon, x.lat, x.name); };
     return b;
