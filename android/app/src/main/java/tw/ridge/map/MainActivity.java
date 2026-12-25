@@ -24,17 +24,23 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
+import android.provider.MediaStore;
+import android.util.Base64;
 import android.webkit.WebView;
+import androidx.core.content.FileProvider;
 import androidx.webkit.WebViewAssetLoader;
 import androidx.webkit.WebViewClientCompat;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.OutputStream;
 import java.lang.ref.WeakReference;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.util.Locale;
 
 public class MainActivity extends Activity implements LocationListener, SensorEventListener {
     private static final String HOME = "https://appassets.androidplatform.net/www/index.html";
-    private static final int ASK_LOC = 1, ASK_REC = 2, PICK = 3, SAVE = 4;
+    private static final int ASK_LOC = 1, ASK_REC = 2, PICK = 3, SAVE = 4, SAVE_BIN = 5;
     private static WeakReference<MainActivity> now = new WeakReference<>(null);
 
     private WebView web;
@@ -42,9 +48,11 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
     private SensorManager sensors;
     private ValueCallback<Uri[]> picking;
     private String saving;
+    private File photo;
     private boolean visible, wantLoc;
     private Location lastLoc;
     private long lastHeading;
+    private double lastDeg = -999;
 
     static void recChanged() {
         MainActivity a = now.get();
@@ -73,15 +81,16 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) { return assets.shouldInterceptRequest(r.getUrl()); }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 if (r.getUrl().toString().startsWith("https://appassets.androidplatform.net/")) return false;
-                // 外部網頁一律用瀏覽器開，這個視窗只載入 App 自己的程式
-                try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception ignored) { }
+                openOutside(r.getUrl());
                 return true;
             }
         });
         web.setWebChromeClient(new WebChromeClient() {
             @Override public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> cb, FileChooserParams p) {
                 if (picking != null) picking.onReceiveValue(null);
-                picking = cb;
+                picking = cb; photo = null;
+                String[] types = p.getAcceptTypes();
+                if (types != null && types.length > 0 && types[0].startsWith("image/")) { pickPhoto(); return true; }
                 Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
                 try { startActivityForResult(i, PICK); } catch (Exception e) { picking = null; cb.onReceiveValue(null); }
                 return true;
@@ -90,6 +99,35 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         web.addJavascriptInterface(new Bridge(), "RidgeNative");
         web.loadUrl(HOME);
     }
+
+    /** 外部網頁用瀏覽器開。電話只開撥號畫面、簡訊只帶入內容，都要使用者自己按才會撥出或送出 */
+    private void openOutside(Uri u) {
+        String s = u.getScheme() == null ? "" : u.getScheme(); Intent i;
+        switch (s) {
+            case "https": case "http": i = new Intent(Intent.ACTION_VIEW, u); break;
+            case "tel": i = new Intent(Intent.ACTION_DIAL, u); break;
+            case "sms": {
+                String[] part = u.getSchemeSpecificPart().split("\\?body=", 2);
+                i = new Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + Uri.encode(part[0]))); if (part.length > 1) i.putExtra("sms_body", part[1]);
+                break;
+            }
+            default: return;
+        }
+        try { startActivity(i); } catch (Exception e) { js("noapp()"); }
+    }
+    /** 選照片：可以從相簿選，也可以直接拍。拍照交給手機的相機 App，所以不需要相機權限 */
+    private void pickPhoto() {
+        Intent pick = new Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        Intent ask = Intent.createChooser(pick, "加照片");
+        try {
+            File dir = new File(getCacheDir(), "photo"); dir.mkdirs(); File[] old = dir.listFiles(); if (old != null) for (File f : old) f.delete();
+            photo = new File(dir, System.currentTimeMillis() + ".jpg");
+            Intent cam = new Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, FileProvider.getUriForFile(this, getPackageName() + ".files", photo)).addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            ask.putExtra(Intent.EXTRA_INITIAL_INTENTS, new Intent[]{cam});
+        } catch (Exception e) { photo = null; }
+        try { startActivityForResult(ask, PICK); } catch (Exception e) { ValueCallback<Uri[]> cb = picking; picking = null; if (cb != null) cb.onReceiveValue(null); }
+    }
+    private File bin() { return new File(getCacheDir(), "save.bin"); }
 
     void js(String call) { web.evaluateJavascript("window.__ridge&&__ridge." + call, null); }
 
@@ -112,7 +150,8 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         } catch (SecurityException | IllegalArgumentException e) { js("err(2)"); }
         if (!lm.isProviderEnabled(LocationManager.GPS_PROVIDER)) js("err(4)");
         Sensor r = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
-        if (r != null) sensors.registerListener(this, r, SensorManager.SENSOR_DELAY_UI);
+        lastDeg = -999;
+        if (r != null) sensors.registerListener(this, r, SensorManager.SENSOR_DELAY_NORMAL);
     }
 
     @Override public void onLocationChanged(Location l) {
@@ -127,13 +166,14 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     @Override public void onSensorChanged(SensorEvent e) {
         long t = System.currentTimeMillis();
-        if (t - lastHeading < 120) return;
-        lastHeading = t;
+        if (t - lastHeading < 200) return;
         float[] m = new float[9], o = new float[3];
         SensorManager.getRotationMatrixFromVector(m, e.values); SensorManager.getOrientation(m, o);
         double h = Math.toDegrees(o[0]) + getWindowManager().getDefaultDisplay().getRotation() * 90;
         // 磁北換算成真北
         if (lastLoc != null) h += new GeomagneticField((float) lastLoc.getLatitude(), (float) lastLoc.getLongitude(), (float) lastLoc.getAltitude(), t).getDeclination(); else h -= 4.7;
+        if (Math.abs((h - lastDeg + 1260) % 360 - 180) < 2) return;
+        lastHeading = t; lastDeg = h;
         js(String.format(Locale.US, "heading(%.0f)", (h + 720) % 360));
     }
     @Override public void onAccuracyChanged(Sensor s, int a) { }
@@ -152,7 +192,17 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 if (d.getClipData() != null) { u = new Uri[d.getClipData().getItemCount()]; for (int i = 0; i < u.length; i++) u[i] = d.getClipData().getItemAt(i).getUri(); }
                 else if (d.getData() != null) u = new Uri[]{d.getData()};
             }
+            if (u == null && res == RESULT_OK && photo != null && photo.length() > 0) u = new Uri[]{FileProvider.getUriForFile(this, getPackageName() + ".files", photo)};
             picking.onReceiveValue(u); picking = null;
+        }
+        if (code == SAVE_BIN) {
+            if (res != RESULT_OK || d == null || d.getData() == null) { bin().delete(); js("saved(null)"); return; }
+            Uri to = d.getData();
+            new Thread(() -> {
+                boolean ok = false;
+                try (OutputStream o = getContentResolver().openOutputStream(to, "w")) { Files.copy(bin().toPath(), o); ok = true; } catch (Exception ignored) { }
+                bin().delete(); boolean r = ok; runOnUiThread(() -> js("saved(" + r + ")"));
+            }).start();
         }
         if (code == SAVE && saving != null) {
             String s = saving; saving = null;
@@ -173,6 +223,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 else requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION}, ASK_LOC);
             });
         }
+        @JavascriptInterface public void stopLocation() { ui(() -> { wantLoc = false; locate(false); }); }
         @JavascriptInterface public void keepOn(boolean on) { ui(() -> { if (on) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); }); }
         @JavascriptInterface public void setRoute(String json) { TrackService.setRoute(MainActivity.this, json); }
         @JavascriptInterface public String recState() { return TrackService.stateJson(MainActivity.this); }
@@ -182,7 +233,7 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
                 String[] ask = Build.VERSION.SDK_INT >= 33 ? new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.POST_NOTIFICATIONS}
                     : new String[]{Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION};
                 boolean all = true; for (String p : ask) all &= has(p);
-                if (all) TrackService.send(MainActivity.this, TrackService.START); else requestPermissions(ask, ASK_REC);
+                if (all) { TrackService.send(MainActivity.this, TrackService.START); wantLoc = true; locate(true); } else requestPermissions(ask, ASK_REC);
             });
         }
         @JavascriptInterface public void recPause() { ui(() -> TrackService.send(MainActivity.this, TrackService.PAUSE)); }
@@ -194,6 +245,15 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
         @JavascriptInterface public void testAlarm() { Alarm.off(MainActivity.this); }
         @JavascriptInterface public boolean batteryOk() { return getSystemService(PowerManager.class).isIgnoringBatteryOptimizations(getPackageName()); }
         @JavascriptInterface public void askBattery() { ui(() -> { try { startActivity(new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:" + getPackageName()))); } catch (Exception ignored) { } }); }
+        /** 二進位檔（備份）分段寫到暫存檔，saveDone 再讓使用者選存放位置 */
+        @JavascriptInterface public boolean saveChunk(String b64, boolean first) {
+            try (FileOutputStream o = new FileOutputStream(bin(), !first)) { o.write(Base64.decode(b64, Base64.NO_WRAP)); return true; } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public void saveDone(String name, String mime) {
+            ui(() -> {
+                try { startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(mime).putExtra(Intent.EXTRA_TITLE, name), SAVE_BIN); } catch (Exception e) { js("saved(false)"); }
+            });
+        }
         @JavascriptInterface public void saveFile(String name, String text) {
             ui(() -> {
                 saving = text;

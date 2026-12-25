@@ -83,6 +83,33 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   ok('存成軌跡', /^記錄/.test(t.n) && t.p.length === 4, t); ok('原始檔已清', (await st()).state === 'idle');
   ok('服務已停止', !/ServiceRecord.*TrackService/.test(adb(`shell dumpsys activity services ${PKG}`)));
   await pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  // 標記照片、備份、還原、求救頁、停止定位
+  const top = () => (adb('shell dumpsys activity activities').match(/(topResumedActivity|mResumedActivity|ResumedActivity)[=:].*/) || [''])[0];
+  const shut = () => pg.evaluate("document.querySelectorAll('dialog[open]').forEach(d=>d.close())");
+  const tapUi = async re => { // 用畫面上的文字找按鈕
+    for (let k = 0; k < 6; k++) { try { adb('shell uiautomator dump /sdcard/u.xml'); const x = adb('shell cat /sdcard/u.xml'); for (const n of x.match(/<node [^>]*>/g) || []) { const m = n.match(/ text="([^"]*)"/), b = n.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/); if (m && b && re.test(m[1])) { adb(`shell input tap ${(+b[1] + +b[3]) >> 1} ${(+b[2] + +b[4]) >> 1}`); return m[1]; } } } catch {} await zz(1500); }
+    return '';
+  };
+  await tapText('#btnMark'); await zz(500);
+  await pg.evaluate("(async()=>{const c=document.createElement('canvas');c.width=3000;c.height=2000;const x=c.getContext('2d');x.fillStyle='#2a7';x.fillRect(0,0,3000,2000);const b=await new Promise(r=>c.toBlob(r,'image/jpeg'));const d=new DataTransfer();d.items.add(new File([b],'a.jpg',{type:'image/jpeg'}));const f=document.querySelector('#mkFile');f.files=d.files;f.dispatchEvent(new Event('change'))})()");
+  await zz(3000); await pg.evaluate("document.querySelector('#mkName').value='測試水源'"); shot('b1'); await tapText('#mkSave'); await zz(1500);
+  ok('標記照片', await pg.evaluate("ridge.marks[0]?.photos?.length") === 1);
+  await tapText('#btnTracks'); await tapText('#tabs [data-t=mine]'); await tapText('#bkSave'); await zz(4000); shot('b2');
+  const sv = await tapUi(/^(save|儲存)$/i); await zz(4000); const bk = await pg.evaluate("document.querySelector('#toast').textContent"); ok('備份存檔', /已做好備份檔/.test(bk), { sv, bk });
+  const file = adb('shell find /sdcard -name "ridge-backup*"').split('\n')[0].trim(); ok('備份檔在手機裡', !!file, file && adb(`shell ls -l ${file}`));
+  await pg.evaluate("ridge.marks.length=0"); await tapText('#btnTracks'); 
+  try { const h = await pg.$('#bkLoad'); await h.scrollIntoViewIfNeeded(); await h.tap().catch(() => h.click()); } catch (e) { console.log('tap', e.message.slice(0, 200)); }
+  await zz(4000); shot('b3'); const pf = await tapUi(/^ridge-backup/); await zz(5000); if (await pg.evaluate("document.querySelector('#dlgAsk').open")) await tapText('#askYes'); await zz(1500);
+  ok('從備份檔還原', await pg.evaluate("ridge.marks.length") === 1, { pf, t: await pg.evaluate("document.querySelector('#toast').textContent"), top: top() }); shot('b4');
+  adb(`shell am start -n ${PKG}/.MainActivity`); await zz(1500); await shut();
+  await tapText('#btnSOS'); await zz(2500); shot('b5'); ok('求救頁', /北緯/.test(await pg.evaluate("document.querySelector('#soLat').textContent")), await pg.evaluate("document.querySelector('#dlgSOS').innerText.replace(/\\n/g,' ').slice(0,260)"));
+  await pg.evaluate("document.querySelector('#soPhone').value='0900000000';document.querySelector('#soPhone').onchange({target:document.querySelector('#soPhone')})");
+  await tapText('#soSms'); await zz(5000); const ms = top(); shot('b6'); ok('簡訊開啟（不送出）', !ms.includes(PKG), ms); adb(`shell am start -n ${PKG}/.MainActivity`); await zz(2000);
+  await tapText('#dlgSOS a[href="tel:112"]'); await zz(4000); const dl = top(); shot('b7'); ok('撥號畫面開啟（不撥出）', /dial/i.test(dl), dl); ok('沒有撥出電話', !/mCallState=[12]/.test(adb('shell dumpsys telephony.registry')));
+  adb(`shell am start -n ${PKG}/.MainActivity`); await zz(2000); await shut();
+  await pg.evaluate("document.querySelector('#gpsOff').click()"); await zz(1500); geo(at(D + 60)); await zz(4000); ok('停止定位', await pg.evaluate("ridge.fix===null&&ridge.watch===null"));
+  await tapText('#btnLocate'); for (let i = 0; i < 8 && !(await pg.evaluate('!!ridge.fix')); i++) { geo(at(D + 60 + i)); await zz(2000); } ok('重新定位', await pg.evaluate('!!ridge.fix'));
+  await shut();
   // 離線冷啟動
   adb('shell cmd connectivity airplane-mode enable'); adb(`shell am force-stop ${PKG}`); await zz(2000);
   pg = await open(); await zz(5000); ok('飛航模式重開', await pg.evaluate("!!ridge.pm.map&&!!ridge.pm.dem&&ridge.map.queryRenderedFeatures().length>30&&/^記錄/.test(ridge.tracks[0].name)")); shot('a9');
