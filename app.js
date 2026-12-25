@@ -1319,11 +1319,17 @@ $('plSave').onclick = async () => {
 function flipExtras(t) {
   if (t.plan) { t.plan.via.reverse(); t.plan.legs.reverse(); for (const l of t.plan.legs) l.pts.reverse(); }
   if (!t.days?.length && !t.trips?.length && !t.sides?.length) return;
-  const len = buildRoute(t).length, flip = l => l.map(d => ({ ...d, at: len - d.at })).reverse();
-  if (t.days) t.days = flip(t.days);
-  if (t.sides) t.sides = t.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
-  if (t.trips) t.trips = t.trips.map(x => ({ ...x, days: flip(x.days) }));
-  if (t.bases) t.bases = t.bases.map(s => ({ from: len - s.to, to: len - s.from, pts: [...s.pts].reverse() }));
+  const len = buildRoute(t).length; flipDays(t, len);
+  // 多路線行程存的每一種走法長度不同，各用自己的長度反轉
+  if (t.trips) t.trips = t.trips.map(x => {
+    const y = { ...x, ...(x.full && { full: { ...x.full, segs: x.full.segs.map(s => [...s].reverse()).reverse() } }) };
+    const n = x.full ? buildRoute(x.full).length : len; flipDays(y, n); if (y.full) flipDays(y.full, n); return y;
+  });
+}
+function flipDays(o, len) {
+  if (o.days) o.days = o.days.map(d => ({ ...d, at: len - d.at })).reverse();
+  if (o.sides) o.sides = o.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
+  if (o.bases) o.bases = o.bases.map(s => ({ from: len - s.to, to: len - s.from, pts: [...s.pts].reverse() }));
 }
 
 /* ---------- 分天行程 ---------- */
@@ -1380,7 +1386,7 @@ async function renderDays() {
   $('dyInfo').textContent = `${current().name}，全程 ${km(r.length).join(' ')}`; $('dyN').textContent = wantDays;
   const combo = !!current().combo, sides = current().sides || [], loopsOf = i => sides.filter(s => s.from > c[i] - 1 && s.to < c[i + 1] + 1);
   $('dyClear').hidden = $('dySave').hidden = $('dyList').hidden = !d.length; renderTrips();
-  $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = $('dySave').hidden = $('dySavedBox').hidden = true;
+  $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = true;
   $('dyDown').hidden = dist(r.pts[0], r.pts.at(-1)) < 500;
   $('dyPace').textContent = `時間以「${p[0]}」腳程估計，不含休息。選一天之後，點估時可以切換腳程。`;
   $('dyList').replaceChildren(...(d.length ? c.slice(1).map((b, i) => {
@@ -1415,19 +1421,27 @@ async function renderDays() {
 }
 // 已儲存的行程：同一條軌跡可以留好幾種分法，存在軌跡裡
 const sameDays = (a, b) => a.length === b.length && a.every((d, i) => Math.abs(d.at - b[i].at) < 1);
+// 多路線行程的每一種走法路線都不同，所以連路線一起存在 full 裡
+const sameSides = (a = [], b = []) => a.length === b.length && a.every((s, i) => s.name === b[i].name && Math.abs(s.from - b[i].from) < 1 && Math.abs(s.to - b[i].to) < 1);
+const inUse = x => { const t = current(); return !!x.full === !!t.combo && sameDays(x.days, days()) && (!x.full || (Math.abs(x.full.len - S.route.length) < 1 && sameSides(x.full.sides, t.sides))); };
+const tripText = (d, sides) => `過夜：${stops(d)}` + (sides?.length ? `。加走：${sides.map(s => s.name).join('、')}` : '');
 const nights = l => `${l.length + 1} 天 ${l.length} 夜`;
 const stops = l => l.map(d => d.name).join(' → ');
 function renderTrips() {
-  const list = current().trips || [], d = days(), used = list.find(x => sameDays(x.days, d));
+  const list = current().trips || [], used = list.find(inUse);
   $('dySavedBox').hidden = !list.length; $('dySave').disabled = !!used; $('dySave').textContent = used ? `已儲存為「${used.name}」` : '儲存行程';
   $('dySaved').replaceChildren(...list.map(x => {
     const el = document.createElement('div'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), acts = document.createElement('div');
     const btn = (label, fn, cls = 'link') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; return b; };
-    el.className = 'item'; acts.className = 'acts'; n.textContent = x.name; s.textContent = `${nights(x.days)}，過夜：${stops(x.days)}`;
+    el.className = 'item'; acts.className = 'acts'; n.textContent = x.name; s.textContent = `${nights(x.days)}，${tripText(x.days, x.full?.sides)}`;
     if (x === used) { const u = document.createElement('span'); u.className = 'using'; u.textContent = '使用中'; acts.append(u); }
     else acts.append(btn('套用', async () => {
-      const now = days(); if (now.length && !list.some(y => sameDays(y.days, now)) && !await ask('目前的分天還沒儲存，套用後會被取代。要繼續嗎？', '套用', true)) return;
-      await putDays(structuredClone(x.days)); toast(`已套用「${x.name}」`);
+      if (days().length && !list.some(inUse) && !await ask('目前的行程還沒儲存，套用後會被取代。要繼續嗎？', '套用', true)) return;
+      if (x.full) {
+        const f = structuredClone(x.full), t = current(); t.keepDetour = f.keepDetour;
+        if (!await putCombo(f.segs, structuredClone(x.days), f.sides, f.bases)) return;
+      } else await putDays(structuredClone(x.days));
+      toast(`已套用「${x.name}」`);
     }));
     acts.append(btn('刪除', async () => {
       if (!await ask(`刪除行程「${x.name}」？刪除後無法復原。`, '刪除', true)) return;
@@ -1452,10 +1466,11 @@ function askName(title, value, info = '') {
 $('dySave').onclick = async () => {
   const d = structuredClone(days()), base = nights(d), have = (current().trips || []).map(x => x.name); let name = base;
   for (let i = 2; have.includes(name); i++) name = `${base}（${i}）`;
-  name = await askName('儲存行程', name, `過夜：${stops(d)}`); if (!name) return;
+  name = await askName('儲存行程', name, tripText(d, current().sides)); if (!name) return;
   const list = current().trips || [], old = list.find(x => x.name === name);
   if (old && !await ask(`已經有「${name}」，要取代嗎？`, '取代', true)) return;
-  const x = { id: old?.id || crypto.randomUUID(), name, days: d, time: Date.now() };
+  const t = current(), full = t.combo && structuredClone({ segs: t.segs, sides: t.sides || [], bases: t.bases || [], len: S.route.length, keepDetour: !!t.keepDetour });
+  const x = { id: old?.id || crypto.randomUUID(), name, days: d, time: Date.now(), ...(full && { full }) };
   if (!await putTrips(old ? list.map(y => y === old ? x : y) : [x, ...list])) return;
   renderTrips(); toast(`已儲存行程「${name}」`);
 };
