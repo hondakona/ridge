@@ -196,7 +196,7 @@ progress{width:100%;height:12px;accent-color:var(--pine)}
 html,body,dialog,dialog *,.pill,#sheet,.stack{touch-action:pan-x pan-y}
 #grip,#profile{touch-action:none}
 .stack #btnSOS{color:var(--bad);font-size:12px;font-weight:800;letter-spacing:.02em}
-#ahead{display:flex;gap:12px;width:100%;min-height:30px;padding:0;align-items:center;overflow:hidden;white-space:nowrap;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+#ahead{display:flex;flex-wrap:wrap;gap:0 14px;width:100%;min-height:30px;padding:2px 0;align-items:center;white-space:nowrap;line-height:1.55;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 #ahead b{color:var(--mute);font-weight:600}
 #mkPhotos{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 #mkPhotos button{aspect-ratio:1;padding:0;border-radius:10px;overflow:hidden;background:#e2e1d3;font-size:13px}#mkPhotos img{width:100%;height:100%;object-fit:cover;display:block}

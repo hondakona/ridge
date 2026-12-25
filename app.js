@@ -1,5 +1,5 @@
 import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
-import { Trails, campsNear } from './router.js';
+import { Trails, stopsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { twd97, twd67, dms } from './coords.js';
 import { kv, tracks, saveBig, cancelSave, removeBig, sweep, LocalSource } from './store.js';
@@ -1145,10 +1145,10 @@ $('soSms').onclick = e => { if (!S.fix) { e.preventDefault(); toast('還沒有�
 $('soCopy').onclick = async () => { if (!S.fix) return toast('還沒有定位到位置，請稍候'); const s = sosText(); try { await navigator.clipboard.writeText(s); toast('已複製求救文字，可以貼到 LINE 或簡訊'); } catch { toast(s); } };
 
 /* ---------- 前方提示 ---------- */
-// 路線旁的水源、山屋、營地、通訊點與自己的標記。資料來自地名索引，沒有索引時只有山屋和標記
+// 路線旁的水源、山屋、營地、通訊點與自己的標記。直接從手機裡的地圖圖磚讀取
 const ahead = { key: null, busy: false, list: [] };
 let marksVer = 0;
-const aheadKey = () => `${S.active}/${Math.round(S.route.length)}/${marksVer}/${names.map}/${names.v}`;
+const aheadKey = () => `${S.active}/${Math.round(S.route.length)}/${marksVer}/${S.files.map?.name}/${!!S.pm.map}`;
 async function loadAhead() {
   const key = aheadKey(); if (ahead.key === key || ahead.busy) return; ahead.busy = true;
   try {
@@ -1158,10 +1158,9 @@ async function loadAhead() {
     const near = (lon, lat) => cell.has(Math.floor(lon / C) + '/' + Math.floor(lat / C));
     for (const m of S.marks) if (near(m.lon, m.lat)) raw.push({ ...m, type: kind(m.type).name, mine: true, max: 200 });
     for (const w of t.wpts) if (near(w.lon, w.lat)) raw.push({ ...w, type: /水源|取水/.test(w.name) ? '水源' : /山屋|山莊|避難/.test(w.name) ? '山屋' : /營地/.test(w.name) ? '營地' : /通訊/.test(w.name) ? '通訊點' : kind(w.type).name, max: 200 });
-    for (const [name, k, lon, lat] of names.list) if (k >= 1 && k <= 4 && near(lon, lat)) raw.push({ name, lon, lat, type: ['', '山屋', '營地', '水源', '通訊點'][k], max: k < 3 ? 250 : 120 });
-    if (!names.map && S.pm.map) raw.push(...(await campsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).map(c => ({ ...c, type: c.hut ? '山屋' : '營地', max: 250 })));
+    if (S.pm.map) raw.push(...(await stopsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).map(c => ({ ...c, max: c.type === '山屋' || c.type === '營地' ? 250 : 120 })));
     const list = [];
-    for (const c of raw) for (const p of passesAt(r, [c.lon, c.lat])) if (p.off < c.max && !list.some(x => x.type === c.type && Math.abs(x.at - p.at) < 80 && dist([x.lon, x.lat], [c.lon, c.lat]) < 100)) list.push({ at: p.at, off: p.off, name: c.name, type: c.type, lon: c.lon, lat: c.lat, mine: c.mine, note: c.note });
+    for (const c of raw) for (const p of passesAt(r, [c.lon, c.lat])) if (p.off < c.max && !list.some(x => x.type === c.type && Math.abs(x.at - p.at) < 30 && dist([x.lon, x.lat], [c.lon, c.lat]) < 40)) list.push({ at: p.at, off: p.off, name: c.name, type: c.type, lon: c.lon, lat: c.lat, mine: c.mine, note: c.note });
     if (S.route === r) { ahead.key = key; ahead.list = list.sort((a, b) => a.at - b.at); }
   } catch (e) { console.error(e); ahead.key = key; ahead.list = []; } finally { ahead.busy = false; }
   if (S.route) render(); if ($('dlgAhead').open) renderAhead();
@@ -1169,22 +1168,25 @@ async function loadAhead() {
 // 從哪裡看到哪裡：點了軌跡就從那一點，有定位在路線上就從目前位置，否則從起點（或當天起點）
 function aheadSpan() {
   const [lo, hi] = S.day && S.range ? S.range : [0, S.route.length], live = S.at && S.at.off < 200 && S.at.at >= lo && S.at.at <= hi;
-  if (S.inspect != null && S.inspect >= lo && S.inspect <= hi) return { from: S.inspect, to: hi, label: '此處起', where: '點選的位置' };
-  return { from: live ? S.at.at : lo, to: hi, label: live ? '前方' : '從起點', where: live ? '目前位置' : S.day ? '當天起點' : '起點' };
+  if (S.inspect != null && S.inspect >= lo && S.inspect <= hi) return { lo, from: S.inspect, to: hi, label: '此處起', where: '點選的位置' };
+  return { lo, from: live ? S.at.at : lo, to: hi, label: live ? '前方' : '從起點', where: live ? '目前位置' : S.day ? '當天起點' : '起點' };
 }
-// 剛走過 100 公尺內的也列出來，距離以負值表示。從起點算的時候沒有「走過」
-const PASSED = 100;
-const aheadList = () => { const { from, to, label } = aheadSpan(), min = label === '從起點' ? from + 15 : from - PASSED; return ahead.list.filter(x => x.at >= min && x.at <= to + 60); };   // 過夜的山屋常比當天終點多幾公尺
+// 前方全部，加上每一種剛走過的最近一個（距離是負值）。從起點算的時候沒有「走過」
+function aheadList() {
+  const { lo, from, to, label } = aheadSpan(), last = new Map(), next = [];
+  for (const x of ahead.list) if (x.at >= from) { if (x.at <= to + 60) next.push(x); } else if (x.at >= lo - 60 && label !== '從起點') last.set(x.type, x);   // 過夜的山屋常比當天終點多幾公尺
+  return [...[...last.values()].sort((a, b) => a.at - b.at), ...next];
+}
 const signed = d => (Math.round(d) < 0 ? '−' : '') + km(Math.abs(d)).join(' ');
 function renderAheadBar() {
   if (ahead.key !== aheadKey()) loadAhead();
   const box = $('ahead'), g = { 水源: '水源', 山屋: '山屋', 營地: '營地', 通訊點: '通訊', 危險: '危險', 岔路: '岔路' }, seen = new Set(), { from, label } = aheadSpan(), out = [];
-  // 每一種只顯示最近的一個；剛走過的和前方的都有時，取比較近的
+  // 每一種顯示前後最近的兩點：剛走過的（負值）／前方的
   if (ahead.key === aheadKey()) {
     const list = aheadList().filter(x => g[x.type]);
-    for (const x of list) if (!seen.has(x.type)) {
-      seen.add(x.type); const next = list.find(y => y.type === x.type && y.at >= from), y = x.at < from && next && next.at - from < from - x.at ? next : x;
-      out.push([y.type, `${g[y.type]} ${signed(y.at - from)}`]);
+    for (const x of [...list].sort((a, b) => Math.abs(a.at - from) - Math.abs(b.at - from))) if (!seen.has(x.type)) {
+      seen.add(x.type); const same = list.filter(y => y.type === x.type), gone = same.find(y => y.at < from), next = same.find(y => y.at >= from);
+      out.push([x.type, `${g[x.type]} ${[gone, next].filter(Boolean).map(y => signed(y.at - from)).join('／')}`]);
     }
   }
   box.hidden = !out.length || S.pick || S.dayPick || (S.range && !S.day); if (box.hidden) return;
@@ -1198,17 +1200,15 @@ function renderAhead() {
   $('ahList').replaceChildren(...list.map(x => {
     const gone = x.at < from, v = gone ? null : between(r, from, x.at), b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small');
     b.className = 'item'; n.textContent = x.name === x.type ? x.name : `${x.name}`;
-    s.textContent = [signed(x.at - from), ...(gone ? ['剛走過'] : [r.max == null ? '' : `爬升 ${Math.round(v.up)} m`, `約\u00a0${clock(v.est)}`]), x.off > 40 ? `離路線 ${Math.round(x.off)} m` : '', x.mine ? '我的標記' : '', x.note].filter(Boolean).join('，');
+    s.textContent = [signed(x.at - from), ...(gone ? ['已走過'] : [r.max == null ? '' : `爬升 ${Math.round(v.up)} m`, `約\u00a0${clock(v.est)}`]), x.off > 40 ? `離路線 ${Math.round(x.off)} m` : '', x.mine ? '我的標記' : '', x.note].filter(Boolean).join('，');
     t.append(n, s); b.append(icon(kind(x.type)), t);
     b.onclick = () => { $('dlgAhead').close(); setFollow(0); S.map.stop(); S.map.easeTo({ center: [x.lon, x.lat], zoom: Math.max(14.5, S.map.getZoom()) }); showSpot(x.lon, x.lat, x.name); };
     return b;
   }));
-  if (!list.length) $('ahList').innerHTML = '<p class="hint">前方沒有找到水源、山屋、營地或通訊點。</p>';
-  const need = S.pm.map && !names.map; $('ahIndex').hidden = !need || names.busy; $('ahNote').textContent = names.busy ? `正在建立地名索引 ${Math.floor(names.done * 100)}%，完成後會列出水源和通訊點` : need ? '還沒建立地名索引，所以缺少水源和通訊點。' : '';
+  if (!list.length) $('ahList').innerHTML = '<p class="hint">路線旁沒有找到水源、山屋、營地或通訊點。</p>';
+  $('ahNote').textContent = S.pm.map ? '' : '還沒有魯地圖，目前只列出你的標記。';
 }
-$('ahead').onclick = () => { renderAhead(); show('dlgAhead'); clearInterval(aheadT); aheadT = setInterval(() => $('dlgAhead').open ? names.busy && renderAhead() : clearInterval(aheadT), 1000); };
-let aheadT;
-$('ahIndex').onclick = () => { indexNames(); renderAhead(); };
+$('ahead').onclick = () => { renderAhead(); show('dlgAhead'); };
 
 /* ---------- 規劃路線 ---------- */
 const mapTile = async (z, x, y) => (await S.pm.map.getZxy(z, x, y))?.data;
@@ -1350,7 +1350,7 @@ function renderDayBar() {
 async function camps() {
   if (camps.key === S.active) return camps.list;
   const id = S.active, r = S.route, t = current(), raw = [...S.marks.filter(m => m.type === '營地' || m.type === '山屋').map(m => ({ ...m, what: '我的標記' })), ...t.wpts.map(w => ({ ...w, what: '航點' }))];
-  if (S.pm.map) try { raw.push(...(await campsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).map(c => ({ ...c, what: c.hut ? '山屋' : '營地' }))); } catch (e) { console.error(e); }
+  if (S.pm.map) try { raw.push(...(await stopsNear(mapTile, (await S.pm.map.getHeader()).maxZoom, r.pts)).filter(c => c.type === '山屋' || c.type === '營地').map(c => ({ ...c, what: c.type }))); } catch (e) { console.error(e); }
   const list = [];
   for (const c of raw) for (const p of passesAt(r, [c.lon, c.lat])) if (p.off < 250 && p.at > 300 && p.at < r.length - 300 && !list.some(x => x.name === c.name && Math.abs(x.at - p.at) < 200)) list.push({ at: p.at, name: c.name, what: c.what });
   // 多路線行程：當日來回的路段裡不列

@@ -2,19 +2,17 @@
 importScripts('vendor/pmtiles.js');
 const SKIP = new Set(['restaurant', 'cafe', 'fast_food', 'bar', 'pub', 'bank', 'atm', 'pharmacy', 'clinic', 'dentist', 'doctors', 'fuel', 'bicycle_rental', 'kindergarten', 'post_box', 'bench', 'waste_basket', 'vending_machine', 'biergarten', 'ice_cream', 'car_wash', 'veterinary', 'recycling', 'charging_station']);
 // 種類：0 山頭 1 山屋 2 營地 3 水源 4 通訊點 5 地名 6 步道 7 其他地點
+let stopKind;
 function kindOf(layer, p) {
   if (layer === 'ele_point') return 0;
   if (layer === 'place') return 5;
   if (layer === 'hiking_route') return 6;
-  if (p.information === 'mobile' || /通訊點|通訊/.test(p.name)) return 4;   // 地圖上的電話圖示
-  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || /山屋|山莊|避難/.test(p.name)) return 1;
-  if (p.tourism === 'camp_site' || /營地/.test(p.name)) return 2;
-  if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || /水源/.test(p.name)) return 3;
+  const s = stopKind(p); if (s) return { 山屋: 1, 營地: 2, 水源: 3, 通訊點: 4 }[s];
   return p.shop || SKIP.has(p.amenity) || /bicycle_rental/.test(p.amenity || '') ? -1 : 7;
 }
 onmessage = async ({ data: { name, box } }) => {
   try {
-    const [{ readTile }, { LocalSource }] = await Promise.all([import('./router.js'), import('./store.js')]);
+    const [{ readTile, stopKind: f }, { LocalSource }] = await Promise.all([import('./router.js'), import('./store.js')]); stopKind = f;
     const P = new pmtiles.PMTiles(new LocalSource(name)), h = await P.getHeader(), z = h.maxZoom, n = 2 ** z;
     const X = lon => Math.floor((lon + 180) / 360 * n), Y = lat => Math.floor((1 - Math.asinh(Math.tan(lat * Math.PI / 180)) / Math.PI) / 2 * n);
     const x0 = X(Math.max(box[0], h.minLon)), x1 = X(Math.min(box[2], h.maxLon)), y0 = Y(Math.min(box[3], h.maxLat)), y1 = Y(Math.max(box[1], h.minLat));
