@@ -825,6 +825,7 @@ if (native) {
     },
     heading: onHeading,
     rec() { if (S.booted) pullRec(); },
+    noapp() { toast('這支手機沒有可以開啟的 App。請記下座標，自行撥號或傳簡訊'); },
     saved(ok) { if (savedCb) return savedCb(ok); if (ok == null) return; toast(ok ? '已匯出 GPX' : '匯出失敗，請換一個位置再試'); },
     // 返回鍵：先關掉開著的視窗
     back() { const d = topDialog(); if (d) d.close(); return !!d; },
