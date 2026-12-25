@@ -890,7 +890,7 @@ function tapMap(e) {
   if (!ok.length) return toast('這點不在選取的兩點之間');
   // 去回同路時，再點一次同個位置會切換去程與回程
   const i = ok.findIndex(p => S.inspect != null && Math.abs(p.at - S.inspect) < Math.max(60, r.length * .004));
-  S.inspect = ok[(i + 1) % ok.length].at; tapAt = Date.now();
+  S.inspect = ok[(i + 1) % ok.length].at; tapAt = Date.now(); tapped = true;
   if (ok.length > 1) toast(`這裡會經過 ${ok.length} 次，目前是第 ${(i + 1) % ok.length + 1} 次。再點一次可切換`);
   setFollow(0); setData('cursor', cursorData()); render();
 }
@@ -904,17 +904,26 @@ async function showSpot(lon, lat, name = '') {
   try { e = await demEle(lon, lat); } catch (err) { console.error(err); }
   if (S.spot === spot) { spot.ele = e; render(); }
 }
-$('spotX').onclick = () => { S.spot = null; setData('cursor', cursorData()); render(); };
+// 下方要顯示座標的點：地圖上點的位置，或點在軌跡上的位置（拉動剖面時只更新，不會自己冒出來，以免面板跳動）
+let tapped = false;
+function spotNow() {
+  if (S.spot) return S.spot;
+  if (S.inspect == null || !S.route) { tapped = false; return null; }
+  if (!tapped) return null;
+  const a = atDistance(S.route, S.inspect); return { lon: a.lon, lat: a.lat, track: true };
+}
+$('spotX').onclick = () => { S.spot = null; S.inspect = null; setData('cursor', cursorData()); render(); };
 $('spotText').onclick = async () => {
-  if (!S.spot) return;
-  if (!S.pm.dem) return $('btnOffline').click();
-  const s = `${S.spot.lat.toFixed(6)}, ${S.spot.lon.toFixed(6)}`;
+  const p = spotNow(); if (!p) return;
+  if (!S.pm.dem && !p.track) return $('btnOffline').click();
+  const s = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
   try { await navigator.clipboard.writeText(s); toast('已複製點選處座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 function renderSpot() {
-  const p = S.spot, box = $('spotText'); $('spot').hidden = !p;
+  const p = spotNow(), box = $('spotText'); $('spot').hidden = !p;
   if (!p) return;
   box.textContent = '';
+  if (p.track) { box.append('軌跡上點選處', document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`); return; }   // 高度已經在上面
   if (!S.pm.dem) { box.textContent = '要顯示這裡的高度，請先下載高程檔（按這裡）'; return; }
   const b = document.createElement('b');
   b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
@@ -1947,11 +1956,13 @@ function drawProfile(r) {
     const [d0, d1] = S.range || [0, S.route.length];
     S.inspect = d0 + Math.max(0, Math.min(1, k)) * (d1 - d0); setData('cursor', cursorData()); render();
   };
-  c.onpointerdown = e => { S.spot = null; clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
+  // 拉動時「前後有什麼」可能從一行變兩行，先固定高度，手指下的剖面才不會跑掉
+  const hold = on => { const x = $('ahead'); x.style.height = on && !x.hidden ? x.offsetHeight + 'px' : ''; };
+  c.onpointerdown = e => { hold(true); if (S.spot) tapped = true; S.spot = null; clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
   c.onpointermove = e => { if (e.buttons) move(e); };
   // 放開後停留幾秒再回到目前位置的數字
-  c.onpointerup = () => { if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
-  c.onpointercancel = () => hide();
+  c.onpointerup = () => { hold(); if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
+  c.onpointercancel = () => { hold(); hide(); };
   const hide = () => { inspectOff = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
 }
 addEventListener('resize', render);
