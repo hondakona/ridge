@@ -1,4 +1,4 @@
-import { parseGPX, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
+import { parseGPX, RIDGE, buildRoute, locate, atDistance, reverseTrack, circle, routePoints, passesAt, dist, replacePart, part, shortest, weave } from './geo.js';
 import { Trails, stopsNear } from './router.js';
 import { WebRecorder } from './recorder.js';
 import { twd97, twd67, dms } from './coords.js';
@@ -432,20 +432,28 @@ async function importFiles(files) {
 }
 async function importGPX(text, file) {
   if (!/<gpx[\s>]/i.test(text.slice(0, 5000))) throw new Error('不支援這種檔案。可以匯入 GPX、PMTiles 或魯地圖樣式 zip');
-  let id;
+  let id, lost = false, got = 0;
   const list = parseGPX(text, file.replace(/\.gpx$/i, ''));
   // 由稜線匯出、只有標記的檔案，直接放回標記清單
   if (/<gpx[^>]*creator="Ridge"/.test(text.slice(0, 1000)) && list.length === 1 && !list[0].segs.length) return importMarks(list[0].wpts);
-  for (const t of list) {
+  for (const { ridge, ...t } of list) {
+    const plan = ridge && readPlan(ridge, t); if (ridge && !plan) lost = true;
     const n = t.segs.flat().length;
     const same = S.importTo && S.tracks.find(x => x.cat === S.importTo && x.name === t.name && x.segs.flat().length === n);
-    if (same) { id ??= same.id; continue; }
+    if (same) {
+      id ??= same.id;
+      if (plan && !same.days?.length && !same.trips?.length) { Object.assign(same, plan); await tracks.put(same); got = (plan.days?.length || 0) + 1; }
+      continue;
+    }
     // 百岳2 可能一次匯入很多條，預設不全部疊在地圖上
-    const rec = { ...t, id: crypto.randomUUID(), shown: !S.importTo, added: Date.now(), cat: S.importTo };
+    const rec = { ...t, id: crypto.randomUUID(), shown: !S.importTo, added: Date.now(), cat: S.importTo, ...plan };
+    if (plan?.days?.length) got = plan.days.length + 1;
     if (S.importTo) rec.peaks = peaksOn(rec);
     await fillEle(rec); await tracks.put(rec); S.tracks.unshift(rec); id ??= rec.id;
   }
   navigator.storage?.persist?.();
+  if (lost) setTimeout(() => toast('路線已匯入，但檔案裡的分天行程和路線對不起來，沒有一起匯入'), 300);
+  else if (got) setTimeout(() => toast(`已匯入，包含 ${got} 天的分天行程`), 300);
   return id;
 }
 async function importZip(f) {
@@ -714,11 +722,28 @@ $('btnAwake').onclick = async () => {
 /* ---------- 匯出 GPX ---------- */
 const xml = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
 const wpt = w => `<wpt lat="${w.lat}" lon="${w.lon}">${w.ele == null ? '' : `<ele>${Math.round(w.ele * 10) / 10}</ele>`}${w.time ? `<time>${new Date(w.time).toISOString()}</time>` : ''}<name>${xml(w.name)}</name>${w.note ? `<desc>${xml(w.note)}</desc>` : ''}${w.type ? `<type>${xml(w.type)}</type>` : ''}</wpt>\n`;
+// 分天行程、已儲存的走法、規劃點都跟著匯出，匯入時才能還原
+const PLAN = ['days', 'trips', 'combo', 'sides', 'bases', 'joined', 'keepDetour', 'plan', 'demEle'];
+function planXML(t) {
+  if (!t.days?.length && !t.trips?.length && !t.combo && !t.plan) return '';
+  const d = { v: 1, len: buildRoute(t).length }; for (const k of PLAN) if (t[k] != null) d[k] = t[k];
+  return `<extensions><ridge:plan xmlns:ridge="${RIDGE}">${xml(JSON.stringify(d))}</ridge:plan></extensions>\n`;
+}
+// 讀回匯出的行程。內容不完整，或路線被別的程式改過、對不起來，就回傳 null
+function readPlan(text, t) {
+  let d; try { d = JSON.parse(text); } catch { return null; }
+  const num = Number.isFinite, arr = Array.isArray, str = x => typeof x === 'string', pts = l => arr(l) && l.length > 0 && l.every(p => arr(p) && num(p[0]) && num(p[1]));
+  const okDays = l => arr(l) && l.every(x => x && num(x.at) && str(x.name)), okSides = (l = []) => arr(l) && l.every(s => s && num(s.from) && num(s.to) && str(s.name) && (s.pts == null || pts(s.pts))), okBases = (l = []) => arr(l) && l.every(s => s && num(s.from) && num(s.to) && pts(s.pts));
+  const okTrip = x => x && str(x.id) && str(x.name) && okDays(x.days) && (!x.full || (arr(x.full.segs) && x.full.segs.every(pts) && num(x.full.len) && okSides(x.full.sides) && okBases(x.full.bases)));
+  if (d?.v !== 1 || !(Math.abs(d.len - buildRoute(t).length) < 5) || !okDays(d.days ?? []) || !okSides(d.sides) || !okBases(d.bases) || !(d.trips == null || (arr(d.trips) && d.trips.every(okTrip)))) return null;
+  if (d.plan && !(pts(d.plan.via) && arr(d.plan.legs) && d.plan.legs.every(l => l && pts(l.pts)))) delete d.plan;
+  const out = {}; for (const k of PLAN) if (d[k] != null) out[k] = d[k]; return out;
+}
 function toGPX(t) {
   const pt = p => `<trkpt lat="${p[1]}" lon="${p[0]}">${p[2] == null ? '' : `<ele>${p[2]}</ele>`}${p[3] ? `<time>${new Date(p[3]).toISOString()}</time>` : ''}</trkpt>`;
   return `<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Ridge" xmlns="http://www.topografix.com/GPX/1/1">\n` +
     [...t.wpts, ...marksBy(t)].map(wpt).join('') +
-    (!t.segs.length ? '</gpx>\n' : `<trk><name>${xml(t.name)}</name>\n${t.segs.map(s => `<trkseg>\n${s.map(pt).join('\n')}\n</trkseg>`).join('\n')}\n</trk></gpx>\n`);
+    (!t.segs.length ? '</gpx>\n' : `<trk><name>${xml(t.name)}</name>\n${planXML(t)}${t.segs.map(s => `<trkseg>\n${s.map(pt).join('\n')}\n</trkseg>`).join('\n')}\n</trk></gpx>\n`);
 }
 async function exportGPX(t) {
   const name = t.name.replace(/[\\/:*?"<>|\s]+/g, '_') + '.gpx', text = toGPX(t);
@@ -865,7 +890,7 @@ function tapMap(e) {
   if (!ok.length) return toast('這點不在選取的兩點之間');
   // 去回同路時，再點一次同個位置會切換去程與回程
   const i = ok.findIndex(p => S.inspect != null && Math.abs(p.at - S.inspect) < Math.max(60, r.length * .004));
-  S.inspect = ok[(i + 1) % ok.length].at; tapAt = Date.now();
+  S.inspect = ok[(i + 1) % ok.length].at; tapAt = Date.now(); tapped = true;
   if (ok.length > 1) toast(`這裡會經過 ${ok.length} 次，目前是第 ${(i + 1) % ok.length + 1} 次。再點一次可切換`);
   setFollow(0); setData('cursor', cursorData()); render();
 }
@@ -879,17 +904,26 @@ async function showSpot(lon, lat, name = '') {
   try { e = await demEle(lon, lat); } catch (err) { console.error(err); }
   if (S.spot === spot) { spot.ele = e; render(); }
 }
-$('spotX').onclick = () => { S.spot = null; setData('cursor', cursorData()); render(); };
+// 下方要顯示座標的點：地圖上點的位置，或點在軌跡上的位置（拉動剖面時只更新，不會自己冒出來，以免面板跳動）
+let tapped = false;
+function spotNow() {
+  if (S.spot) return S.spot;
+  if (S.inspect == null || !S.route) { tapped = false; return null; }
+  if (!tapped) return null;
+  const a = atDistance(S.route, S.inspect); return { lon: a.lon, lat: a.lat, track: true };
+}
+$('spotX').onclick = () => { S.spot = null; S.inspect = null; setData('cursor', cursorData()); render(); };
 $('spotText').onclick = async () => {
-  if (!S.spot) return;
-  if (!S.pm.dem) return $('btnOffline').click();
-  const s = `${S.spot.lat.toFixed(6)}, ${S.spot.lon.toFixed(6)}`;
+  const p = spotNow(); if (!p) return;
+  if (!S.pm.dem && !p.track) return $('btnOffline').click();
+  const s = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
   try { await navigator.clipboard.writeText(s); toast('已複製點選處座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 function renderSpot() {
-  const p = S.spot, box = $('spotText'); $('spot').hidden = !p;
+  const p = spotNow(), box = $('spotText'); $('spot').hidden = !p;
   if (!p) return;
   box.textContent = '';
+  if (p.track) { box.append('軌跡上點選處', document.createElement('br'), `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)} 複製座標`); return; }   // 高度已經在上面
   if (!S.pm.dem) { box.textContent = '要顯示這裡的高度，請先下載高程檔（按這裡）'; return; }
   const b = document.createElement('b');
   b.textContent = p.ele === undefined ? '查詢中…' : p.ele == null ? '沒有高度資料' : `${Math.round(p.ele)} m`;
@@ -1319,11 +1353,17 @@ $('plSave').onclick = async () => {
 function flipExtras(t) {
   if (t.plan) { t.plan.via.reverse(); t.plan.legs.reverse(); for (const l of t.plan.legs) l.pts.reverse(); }
   if (!t.days?.length && !t.trips?.length && !t.sides?.length) return;
-  const len = buildRoute(t).length, flip = l => l.map(d => ({ ...d, at: len - d.at })).reverse();
-  if (t.days) t.days = flip(t.days);
-  if (t.sides) t.sides = t.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
-  if (t.trips) t.trips = t.trips.map(x => ({ ...x, days: flip(x.days) }));
-  if (t.bases) t.bases = t.bases.map(s => ({ from: len - s.to, to: len - s.from, pts: [...s.pts].reverse() }));
+  const len = buildRoute(t).length; flipDays(t, len);
+  // 多路線行程存的每一種走法長度不同，各用自己的長度反轉
+  if (t.trips) t.trips = t.trips.map(x => {
+    const y = { ...x, ...(x.full && { full: { ...x.full, segs: x.full.segs.map(s => [...s].reverse()).reverse() } }) };
+    const n = x.full ? buildRoute(x.full).length : len; flipDays(y, n); if (y.full) flipDays(y.full, n); return y;
+  });
+}
+function flipDays(o, len) {
+  if (o.days) o.days = o.days.map(d => ({ ...d, at: len - d.at })).reverse();
+  if (o.sides) o.sides = o.sides.map(s => ({ ...s, from: len - s.to, to: len - s.from, ...(s.pts && { pts: [...s.pts].reverse() }) })).reverse();
+  if (o.bases) o.bases = o.bases.map(s => ({ from: len - s.to, to: len - s.from, pts: [...s.pts].reverse() }));
 }
 
 /* ---------- 分天行程 ---------- */
@@ -1380,7 +1420,7 @@ async function renderDays() {
   $('dyInfo').textContent = `${current().name}，全程 ${km(r.length).join(' ')}`; $('dyN').textContent = wantDays;
   const combo = !!current().combo, sides = current().sides || [], loopsOf = i => sides.filter(s => s.from > c[i] - 1 && s.to < c[i + 1] + 1);
   $('dyClear').hidden = $('dySave').hidden = $('dyList').hidden = !d.length; renderTrips();
-  $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = $('dySave').hidden = $('dySavedBox').hidden = true;
+  $('dySideHint').hidden = !d.length || !!sides.length; $('dyCount').hidden = $('dyAuto').hidden = combo; if (combo) $('dyClear').hidden = true;
   $('dyDown').hidden = dist(r.pts[0], r.pts.at(-1)) < 500;
   $('dyPace').textContent = `時間以「${p[0]}」腳程估計，不含休息。選一天之後，點估時可以切換腳程。`;
   $('dyList').replaceChildren(...(d.length ? c.slice(1).map((b, i) => {
@@ -1415,19 +1455,27 @@ async function renderDays() {
 }
 // 已儲存的行程：同一條軌跡可以留好幾種分法，存在軌跡裡
 const sameDays = (a, b) => a.length === b.length && a.every((d, i) => Math.abs(d.at - b[i].at) < 1);
+// 多路線行程的每一種走法路線都不同，所以連路線一起存在 full 裡
+const sameSides = (a = [], b = []) => a.length === b.length && a.every((s, i) => s.name === b[i].name && Math.abs(s.from - b[i].from) < 1 && Math.abs(s.to - b[i].to) < 1);
+const inUse = x => { const t = current(); return !!x.full === !!t.combo && sameDays(x.days, days()) && (!x.full || (Math.abs(x.full.len - S.route.length) < 1 && sameSides(x.full.sides, t.sides))); };
+const tripText = (d, sides) => `過夜：${stops(d)}` + (sides?.length ? `。加走：${sides.map(s => s.name).join('、')}` : '');
 const nights = l => `${l.length + 1} 天 ${l.length} 夜`;
 const stops = l => l.map(d => d.name).join(' → ');
 function renderTrips() {
-  const list = current().trips || [], d = days(), used = list.find(x => sameDays(x.days, d));
+  const list = current().trips || [], used = list.find(inUse);
   $('dySavedBox').hidden = !list.length; $('dySave').disabled = !!used; $('dySave').textContent = used ? `已儲存為「${used.name}」` : '儲存行程';
   $('dySaved').replaceChildren(...list.map(x => {
     const el = document.createElement('div'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), acts = document.createElement('div');
     const btn = (label, fn, cls = 'link') => { const b = document.createElement('button'); b.className = cls; b.textContent = label; b.onclick = fn; return b; };
-    el.className = 'item'; acts.className = 'acts'; n.textContent = x.name; s.textContent = `${nights(x.days)}，過夜：${stops(x.days)}`;
+    el.className = 'item'; acts.className = 'acts'; n.textContent = x.name; s.textContent = `${nights(x.days)}，${tripText(x.days, x.full?.sides)}`;
     if (x === used) { const u = document.createElement('span'); u.className = 'using'; u.textContent = '使用中'; acts.append(u); }
     else acts.append(btn('套用', async () => {
-      const now = days(); if (now.length && !list.some(y => sameDays(y.days, now)) && !await ask('目前的分天還沒儲存，套用後會被取代。要繼續嗎？', '套用', true)) return;
-      await putDays(structuredClone(x.days)); toast(`已套用「${x.name}」`);
+      if (days().length && !list.some(inUse) && !await ask('目前的行程還沒儲存，套用後會被取代。要繼續嗎？', '套用', true)) return;
+      if (x.full) {
+        const f = structuredClone(x.full), t = current(); t.keepDetour = f.keepDetour;
+        if (!await putCombo(f.segs, structuredClone(x.days), f.sides, f.bases)) return;
+      } else await putDays(structuredClone(x.days));
+      toast(`已套用「${x.name}」`);
     }));
     acts.append(btn('刪除', async () => {
       if (!await ask(`刪除行程「${x.name}」？刪除後無法復原。`, '刪除', true)) return;
@@ -1452,10 +1500,11 @@ function askName(title, value, info = '') {
 $('dySave').onclick = async () => {
   const d = structuredClone(days()), base = nights(d), have = (current().trips || []).map(x => x.name); let name = base;
   for (let i = 2; have.includes(name); i++) name = `${base}（${i}）`;
-  name = await askName('儲存行程', name, `過夜：${stops(d)}`); if (!name) return;
+  name = await askName('儲存行程', name, tripText(d, current().sides)); if (!name) return;
   const list = current().trips || [], old = list.find(x => x.name === name);
   if (old && !await ask(`已經有「${name}」，要取代嗎？`, '取代', true)) return;
-  const x = { id: old?.id || crypto.randomUUID(), name, days: d, time: Date.now() };
+  const t = current(), full = t.combo && structuredClone({ segs: t.segs, sides: t.sides || [], bases: t.bases || [], len: S.route.length, keepDetour: !!t.keepDetour });
+  const x = { id: old?.id || crypto.randomUUID(), name, days: d, time: Date.now(), ...(full && { full }) };
   if (!await putTrips(old ? list.map(y => y === old ? x : y) : [x, ...list])) return;
   renderTrips(); toast(`已儲存行程「${name}」`);
 };
@@ -1907,11 +1956,13 @@ function drawProfile(r) {
     const [d0, d1] = S.range || [0, S.route.length];
     S.inspect = d0 + Math.max(0, Math.min(1, k)) * (d1 - d0); setData('cursor', cursorData()); render();
   };
-  c.onpointerdown = e => { S.spot = null; clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
+  // 拉動時「前後有什麼」可能從一行變兩行，先固定高度，手指下的剖面才不會跑掉
+  const hold = on => { const x = $('ahead'); x.style.height = on && !x.hidden ? x.offsetHeight + 'px' : ''; };
+  c.onpointerdown = e => { hold(true); if (S.spot) tapped = true; S.spot = null; clearTimeout(inspectOff); try { c.setPointerCapture(e.pointerId); } catch {} move(e); };
   c.onpointermove = e => { if (e.buttons) move(e); };
   // 放開後停留幾秒再回到目前位置的數字
-  c.onpointerup = () => { if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
-  c.onpointercancel = () => hide();
+  c.onpointerup = () => { hold(); if (S.pick && S.inspect != null) return addPick([S.inspect]); hide(); };
+  c.onpointercancel = () => { hold(); hide(); };
   const hide = () => { inspectOff = setTimeout(() => { S.inspect = null; setData('cursor', cursorData()); render(); }, 4000); };
 }
 addEventListener('resize', render);
