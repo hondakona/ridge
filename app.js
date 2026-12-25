@@ -112,6 +112,10 @@ async function buildStyle() {
     return !need || need.every(c => cats.has(c));
   });
   if (!S.pm.map) s.layers.forEach(l => { if (l.type === 'background') l.paint = { 'background-color': '#f3f1e7' }; });
+  // 收訊點的電話符號一律顯示：和山頂等符號擠在一起時，移到旁邊而不是消失
+  for (const l of s.layers) if (String(l.layout?.['icon-image']).startsWith('s_mobile')) l.layout = {
+    'text-field': ['format', ['image', l.layout['icon-image']], {}], 'text-font': ['sans-serif'], 'text-size': 16, 'text-padding': 0, 'text-allow-overlap': true,
+    'text-variable-anchor': ['center', 'left', 'right', 'top', 'bottom', 'top-left', 'top-right', 'bottom-left', 'bottom-right'], 'text-radial-offset': 1, 'symbol-sort-key': l.layout['symbol-sort-key'] };
   delete s.glyphs;   // 文字全部用手機內建字型繪製，不需要連網抓字型
   const dir = n => n === 'paper' ? 'sprite-paper/sprite' : 'sprite/sprite';
   s.sprite = S.pack?.styles[S.theme] ? 'ridgepack://pack/' + dir(S.theme) : new URL('style/' + dir(S.theme), location.href).href;
