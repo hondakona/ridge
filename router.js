@@ -193,6 +193,64 @@ export class Trails {
     }
     return null;
   }
+  // 從一點沿著路網往外找，由近到遠列出山屋、離開山區的地方（登山口或車行道路）和收訊點
+  // extra：另外要找的點 [{ lon, lat, name, type }]。回傳 { list, partial }，partial 表示還沒找齊就停了
+  async reach(s, { want = 3, cap = 45000, maxTiles = 500, extra = [], stop = () => false, step = () => {} } = {}) {
+    const start = { p: s.p }, best = new Map([[start, { cost: 0, st: false }]]), heap = new Heap(), had = this.tiles.size, E = this.E;
+    const push = (n, cost, prev, e) => {
+      const o = best.get(n); if (o && o.cost <= cost) return;
+      best.set(n, { cost, prev, e, st: best.get(prev).st || !!(e.flag & STREET) }); heap.push(cost, n, cost);
+    };
+    const leg = (snap, n) => { const len = dist(snap.p, n.p); return { len, cost: len * weight(snap.flag), flag: snap.flag }; };
+    const at = new Map(), ready = new Set(), seen = new Set(), list = [], count = t => list.filter(x => x.type === t).length;
+    const add = async c => {
+      const id = c.type + Math.round(c.lon * 5000) + '/' + Math.round(c.lat * 5000); if (seen.has(id)) return; seen.add(id);
+      const q = await this.snap(c.lon, c.lat, 150); if (!q) return;
+      const goal = { p: q.p, stop: c };
+      if ((q.a === s.a && q.b === s.b) || (q.a === s.b && q.b === s.a)) { const len = dist(s.p, q.p); push(goal, len * weight(s.flag), start, { len, flag: s.flag }); }
+      for (const n of [q.a, q.b]) { const e = leg(q, n), v = at.get(n); if (v) v.push([goal, e]); else at.set(n, [[goal, e]]); if (best.has(n)) push(goal, best.get(n).cost + e.cost, n, e); }
+    };
+    const own = new Map(); for (const c of extra) { const [x, y] = this.world(c.lon, c.lat), k = Math.floor(x / E) + '/' + Math.floor(y / E); own.set(k, [...own.get(k) || [], c]); }
+    const prep = async (tx, ty) => {
+      const k = tx + '/' + ty; if (ready.has(k)) return; ready.add(k);
+      const buf = await this.getTile(this.z, tx, ty), L = buf && readTile(buf, ['poi']).poi;
+      for (const c of own.get(k) || []) await add(c);
+      for (const { props: p, lines } of L?.features || []) {
+        const kind = stopKind(p), type = p.highway === 'trailhead' || /登山口/.test(p.name || '') ? '下山' : kind === '山屋' || kind === '通訊點' ? kind : ''; if (!type) continue;
+        for (const [q] of lines) { const [lon, lat] = this.lonlat((tx + q[0] / L.extent) * E, (ty + q[1] / L.extent) * E); await add({ lon, lat, type, name: p.name ? String(p.name) : type === '下山' ? '登山口' : type }); }
+      }
+    };
+    // 真的接到馬路，而不是山屋旁一小段路：順著車行道路至少要有 1 公里
+    const road = async n => {
+      let len = 0; const done = new Set([n]), todo = [n];
+      while (todo.length && len < 1000 && done.size < 400) {
+        const a = todo.shift(); if (a.x % E === 0 || a.y % E === 0) await this.join(a);
+        for (const e of a.adj) if (!done.has(e.to) && !(e.flag & CLOSED) && (e.flag & STREET || e.len < 1)) { done.add(e.to); len += e.len; todo.push(e.to); }
+      }
+      return len >= 1000;
+    };
+    const take = (n, c) => {
+      const near = c.type === '下山' ? list.find(x => x.type === '下山' && dist(x.at, n.p) < 800) : c.type === '山屋' && list.find(x => x.type === '山屋' && dist(x.at, n.p) < 60);
+      if (near) { if (near.road && !c.road) Object.assign(near, { name: c.name, road: false, byRoad: true }); return; }   // 登山口旁的馬路算同一個地方
+      if (count(c.type) < want) list.push({ ...c, at: n.p, ...trace(best, start, n) });
+    };
+    if (s.flag & STREET && !(s.flag & CLOSED) && await road(s.a)) list.push({ type: '下山', name: '車行道路', road: true, at: s.p, pts: [s.p], length: 0, closed: 0, faint: 0, street: 0 });
+    for (const n of [s.a, s.b]) { const e = leg(s, n); push(n, e.cost, start, e); }
+    for (let turn = 0; heap.size;) {
+      const [, n, cost] = heap.pop(), o = best.get(n);
+      if (cost > o.cost) continue;
+      if (stop()) return null;
+      if (cost > cap || this.tiles.size - had > maxTiles) return { list, partial: true, far: Math.min(cost, cap) };
+      if (n.stop) { take(n, n.stop); if (['山屋', '下山', '通訊點'].every(t => count(t) >= want)) return { list, partial: false, far: cost }; continue; }
+      if (++turn % 3000 === 0) { step(cost); await new Promise(r => setTimeout(r)); }
+      await prep(Math.floor(n.x / E), Math.floor(n.y / E));
+      if (n.x % E === 0 || n.y % E === 0) await this.join(n);
+      if (!o.st && count('下山') < want && n.adj.some(e => e.flag & STREET && !(e.flag & CLOSED)) && await road(n)) take(n, { type: '下山', name: '車行道路', road: true });
+      for (const [g, e] of at.get(n) || []) push(g, cost + e.cost, n, e);
+      for (const e of n.adj) push(e.to, cost + e.cost, n, e);
+    }
+    return { list, partial: false, far: null };
+  }
 }
 function trace(best, start, goal) {
   const pts = [goal.p], out = { pts, length: 0, closed: 0, faint: 0, street: 0 };

@@ -211,3 +211,7 @@ html,body,dialog,dialog *,.pill,#sheet,.stack{touch-action:pan-x pan-y}
 #coord{flex:1;min-width:0;text-align:left}
 #gpsOff{position:relative;flex:none;padding:0;font-size:14px;font-weight:600;color:var(--me)}#gpsOff::after{content:"";position:absolute;inset:-8px -6px}
 #sheet.closed #coordRow{display:none}
+#gdText{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit;font-size:15px;line-height:1.55;margin:6px 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:12px;background:#fff;-webkit-user-select:text;user-select:text}
+.item input[type=time]{width:auto;height:44px;font:inherit;border:1.5px solid var(--mute);border-radius:10px;background:#fff;color:inherit;padding:0 8px}
+.item small.late{color:var(--bad)}
+#outList h3{margin:16px 0 2px}

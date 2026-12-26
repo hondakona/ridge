@@ -140,6 +140,7 @@
   </div>
   <div class="call"><a class="primary red" href="tel:119">撥打 119</a><a class="primary red" href="tel:112">撥打 112</a></div>
   <p class="hint">報案時先說「登山求救」，再唸 WGS84 經緯度。119 打不通時改撥 112，會使用其他電信公司的訊號。</p>
+  <button class="second" id="soOut">找撤退路線</button>
   <label class="field">緊急聯絡人電話<input id="soPhone" type="tel" autocomplete="off" placeholder="先填好，簡訊會直接帶入"></label>
   <a class="primary" id="soSms" href="sms:">傳位置簡訊給聯絡人</a>
   <button class="second" id="soCopy">複製求救文字</button>
@@ -150,7 +151,31 @@
   <p class="hint" id="ahInfo"></p>
   <div id="ahList"></div>
   <p class="hint" id="ahNote"></p>
+  <button class="second" id="ahOut">找撤退路線</button>
   <p class="hint">資料取自地圖與你的標記。水源可能乾涸，通訊點也不保證有訊號，請另外準備。</p>
+</dialog>
+
+<dialog id="dlgOut"><header><h2>撤退路線</h2><button data-close>完成</button></header>
+  <div class="seg" id="outSrc"><button data-s="gps">目前位置</button><button data-s="tap">點選的位置</button></div>
+  <p id="outState" role="status"></p>
+  <div id="outList"></div>
+  <button class="second" id="outAgain">重新計算</button>
+  <p class="hint">點一筆就會切換成那條路線。路線依地圖上的步道計算，不代表目前能通行。原路折返常比沒走過的路安全。山屋可能沒開或已滿，馬路也不一定有車。</p>
+</dialog>
+
+<dialog id="dlgGuard"><header><h2>留守人行程表</h2><button data-close>完成</button></header>
+  <p class="hint">填好後傳給不上山的家人或朋友。這裡不會自動通知任何人。</p>
+  <label class="field">出發日期<input id="gdDate" type="date"></label>
+  <div id="gdDays"></div>
+  <label class="row">腳程<select id="gdPace"><option value="0">快</option><option value="1">一般</option><option value="2">慢</option></select></label>
+  <label class="row">每天休息合計<select id="gdRest"><option value="0.5">30 分鐘</option><option value="1">1 小時</option><option value="1.5">1.5 小時</option><option value="2">2 小時</option><option value="3">3 小時</option></select></label>
+  <label class="row">超過預計下山多久就報案<select id="gdOver"><option value="3">3 小時</option><option value="6">6 小時</option><option value="12">12 小時</option><option value="24">24 小時</option></select></label>
+  <label class="field">隊伍成員與電話<textarea id="gdTeam" rows="2" maxlength="600" placeholder="例如：王小明 0912-345-678，共 3 人"></textarea></label>
+  <label class="field">其他資料<textarea id="gdMore" rows="2" maxlength="600" placeholder="例如：車牌與停車位置、入山證號、衣服顏色、特殊病史"></textarea></label>
+  <h3>預覽</h3>
+  <pre id="gdText"></pre>
+  <button class="primary" id="gdShare">傳給留守人</button>
+  <button class="second" id="gdCopy">複製文字</button>
 </dialog>
 
 <dialog id="dlgPlan"><header><h2>儲存路線</h2><button data-close>取消</button></header>
@@ -166,6 +191,7 @@
   <div id="dyList"></div>
   <p class="hint" id="dySideHint">同一個山屋要住好幾晚、每天走不同路線時，在那一天按「＋多住一晚」。同一天要走兩條路線時，按「＋同一天走別條路線」。</p>
   <button class="primary" id="dySave">儲存行程</button>
+  <button class="second" id="dyGuard">做一份給留守人的行程表</button>
   <button class="second" id="dyDown">終點加上原路返回起點</button>
   <button class="second" id="dyPick">在地圖上點選過夜點</button>
   <div id="dySavedBox"><h3>已儲存的行程</h3><div id="dySaved"></div></div>

@@ -1248,6 +1248,144 @@ function renderAhead() {
 }
 $('ahead').onclick = () => { renderAhead(); show('dlgAhead'); };
 
+/* ---------- 撤退路線 ---------- */
+let outSeq = 0, outSrc = 'gps';
+const outTap = () => S.spot || (S.inspect != null && S.route ? atDistance(S.route, S.inspect) : null);
+let outPoint = null;   // 開啟時點選的位置；開著的時候地圖上的點可能自動清掉
+function openOut(src) {
+  if (S.plan) return toast('請先結束路線規劃');
+  if (!S.pm.map) { toast('找撤退路線需要魯地圖，請先下載'); return $('btnOffline').click(); }
+  outPoint = outTap(); outSrc = src === 'tap' && outPoint ? 'tap' : 'gps'; show('dlgOut'); loadNames(); findOut();
+}
+$('soOut').onclick = () => openOut('gps');
+$('ahOut').onclick = () => openOut('tap');
+$('outAgain').onclick = () => findOut();
+$('outSrc').querySelectorAll('button').forEach(b => { b.onclick = () => { outSrc = b.dataset.s; findOut(); }; });
+$('dlgOut').addEventListener('close', () => { outSeq++; });
+async function findOut() {
+  const my = ++outSeq, off = () => my !== outSeq, say = (s, warn) => { $('outState').textContent = s; $('outState').className = warn ? 'warn' : ''; };
+  $('outList').replaceChildren(); $('outAgain').hidden = true; $('outSrc').hidden = !outPoint;
+  $('outSrc').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.s === outSrc));
+  let p, where;
+  if (outSrc === 'tap') { p = [outPoint.lon, outPoint.lat]; where = '點選的位置'; }
+  else {
+    // 位置太舊就重新定位，最多等 30 秒
+    const fresh = () => S.fix && Date.now() - S.fix.time < 60000;
+    if (!fresh()) { say('正在定位…請到看得到天空的地方'); if (S.watch == null || !S.fix || Date.now() - S.fix.time > 20000) startGPS(); for (let i = 0; i < 60 && !fresh(); i++) { await new Promise(r => setTimeout(r, 500)); if (off()) return; } }
+    if (!S.fix) { say(S.gpsErr || '還沒有定位到位置。請稍候再按「重新計算」，或先在地圖上點一個位置。', true); $('outAgain').hidden = false; return; }
+    const age = Math.round((Date.now() - S.fix.time) / 60000);
+    p = [S.fix.lon, S.fix.lat]; where = age >= 1 ? `${age} 分鐘前的位置` : `目前位置（±${Math.round(S.fix.acc)} m）`;
+  }
+  say('正在找路…');
+  try {
+    const net = await network(), s = await net.snap(p[0], p[1], 500); if (off()) return;
+    if (!s) { say(`${where} 500 公尺內沒有地圖上的步道，算不出路線。請留在安全的地方，需要時求救。`, true); $('outAgain').hidden = false; return; }
+    const extra = S.marks.map(m => ({ lon: m.lon, lat: m.lat, name: m.name, mine: true, type: { 山屋: '山屋', 通訊點: '通訊點', 停車: '下山' }[kind(m.type).name] })).filter(m => m.type);
+    const got = await net.reach(s, { extra, stop: off, step: d => { if (!off()) say(`正在找路…已找到 ${km(d).join(' ')} 遠`); } }); if (off() || !got) return;
+    const gap = s.off > 15, f = PACES[S.pace];
+    for (const x of got.list) {
+      const pts = gap ? [p, ...x.pts] : x.pts; x.seg = await thicken(pts); if (off()) return;
+      const r = buildRoute({ segs: [x.seg] }); Object.assign(x, { len: r.length, up: r.up.at(-1), down: r.down.at(-1), est: r.est.at(-1) * f[1], flat: r.max == null });
+    }
+    const far = got.partial ? `只找到 ${km(got.far).join(' ')} 內的地點。` : '';
+    say([`從${where}出發，時間以「${f[0]}」腳程估計，不含休息。`, gap ? `你離最近的步道約 ${Math.round(s.off)} m，這一段是直線，沒有考慮地形。` : '', far].join(''), gap);
+    const box = $('outList');
+    for (const [type, title, none] of [['山屋', '最近的山屋', '走得到的範圍內沒有山屋'], ['下山', '下山到登山口或馬路', '走得到的範圍內沒有登山口或馬路'], ['通訊點', '最近的收訊點', '走得到的範圍內沒有標示收訊點']]) {
+      const h = document.createElement('h3'), l = got.list.filter(x => x.type === type).sort((a, b) => a.est - b.est).filter((x, i, v) => !i || x.len < Math.max(8000, v[0].len * 2));   // 太遠的不列
+      h.textContent = title; box.append(h);
+      if (!l.length) { const q = document.createElement('p'); q.className = 'hint'; q.textContent = none + '。'; box.append(q); }
+      for (const x of l) {
+        const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), i = document.createElement('small'), here = x.len < 30;
+        b.className = 'item'; n.textContent = x.name + (x.road && !here ? `：${nearestName(x.at).replace(/^在/, '') || '地圖上的道路'}` : '');
+        i.textContent = here ? '就在這裡' : `${km(x.len).join(' ')}` + (x.flat ? '' : `，爬升 ${Math.round(x.up)} m，下降 ${Math.round(x.down)} m`) + `，約\u00a0${clock(x.est)}` + (x.mine ? '，我的標記' : ''); t.append(n, i);
+        const bad = [x.closed > 20 && `封閉或禁止進入 ${km(x.closed).join(' ')}`, x.faint > 20 && `路跡不明 ${km(x.faint).join(' ')}`].filter(Boolean);
+        if (bad.length) { const w = document.createElement('small'); w.className = 'late'; w.textContent = '注意：其中 ' + bad.join('、'); t.append(w); }
+        b.append(icon(kind(type === '下山' ? '停車' : type)), t); b.disabled = here; b.onclick = () => useOut(x); box.append(b);
+      }
+    }
+  } catch (e) { console.error(e); if (!off()) say('讀取地圖資料失敗，請再試一次', true); }
+  $('outAgain').hidden = false;
+}
+// 撤退路線只留最新的一條，原本的軌跡不動
+async function useOut(x) {
+  const old = S.tracks.filter(t => t.retreat), was = current(), t = { id: crypto.randomUUID(), name: `撤退：${x.name}`, segs: [x.seg], wpts: [], added: Date.now(), cat: null, shown: true, demEle: !!S.pm.dem, retreat: true };
+  try { await tracks.put(t); } catch { return toast('路線沒有存成功，手機儲存空間可能不足'); }
+  for (const o of old) await tracks.del(o.id);
+  S.tracks = [t, ...S.tracks.filter(o => !o.retreat)]; $('dlgOut').close(); localStorage.removeItem('progress'); await activate(t.id, true);
+  toast(`已切換成「${t.name}」。` + (was && !was.retreat ? `要回到「${was.name}」，請按左上角選擇軌跡` : ''));
+}
+
+/* ---------- 留守人行程表 ---------- */
+let guard = null, guardSeq = 0;
+const guardKey = () => 'guard:' + S.active, two = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const dayOf = i => { const [y, m, d] = guard.date.split('-').map(Number); return new Date(y, m - 1, d + i); };
+const md = d => `${d.getMonth() + 1}/${d.getDate()}（${'日一二三四五六'[d.getDay()]}）`;
+const startOf = i => guard.starts[i] || (i > 1 && guard.starts.slice(1, i).filter(Boolean).at(-1)) || '06:00';
+// 第 i 天、時刻 h（小時，可能超過 24）→ 日期與時間，取整到 10 分鐘
+function stamp(i, h) { const m = Math.round(h * 6) * 10, d = Math.floor(m / 1440); return { day: dayOf(i + d), hm: `${two(Math.floor(m / 60) % 24)}:${two(m % 60)}`, next: d }; }
+const at10 = (i, h) => { const s = stamp(i, h); return (s.next ? md(s.day) + ' ' : '') + s.hm; };
+// 每天的出發與抵達；休息時間依走路時間平均分攤
+function guardDays() {
+  const r = S.route, c = cuts(), d = days();
+  return c.slice(1).map((b, i) => {
+    const v = between(r, c[i], b), [h, m] = startOf(i).split(':').map(Number), go = h + m / 60, k = v.est > 0 ? 1 + guard.rest / v.est : 1;
+    return { i, a: c[i], b, v, go, end: go + v.est * k, when: x => go + between(r, c[i], x).est * k, from: i ? d[i - 1].name : '起點', to: d[i]?.name || '終點' };
+  });
+}
+function guardText() {
+  const r = S.route, t = current(), list = guardDays(), end = list.at(-1), pos = x => { const p = atDistance(r, x); return `${p.lat.toFixed(5)}, ${p.lon.toFixed(5)}`; }, out = [];
+  const back = stamp(end.i, end.end), late = stamp(end.i, end.end + guard.over), full = s => `${md(s.day)} ${s.hm}`;
+  out.push(`【登山留守資料】${t.name}`, `${md(dayOf(0))}${list.length > 1 ? `～${md(back.day)}，${nights(days())}` : '，單日'}，全程 ${km(r.length).join(' ')}`);
+  if (guard.team) out.push(`隊伍：${guard.team}`); if (guard.more) out.push(guard.more);
+  out.push('', `預計下山：${full(back)}`, `★ 最晚回報：${full(late)}`, '超過最晚回報時間還聯絡不到，請撥 119，說「登山逾時未歸」，並提供這份資料。');
+  for (const x of list) {
+    const inside = s => s.from > x.a - 1 && s.to < x.b + 1, loops = (t.sides || []).filter(inside), only = loops.length && !(t.bases || []).some(inside), names = loops.map(s => s.name).join('＋');
+    out.push('', `D${x.i + 1} ${md(dayOf(x.i))}`, only ? `路線：${names}（從${x.to === '終點' ? x.from : x.to}出發，當天返回）` : `路線：${x.from} → ${x.to}${names ? `，加走 ${names}` : ''}`,
+      `${km(x.v.km).join(' ')}` + (r.max == null ? '' : `，爬升 ${Math.round(x.v.up)} m，下降 ${Math.round(x.v.down)} m`), `${startOf(x.i)} 出發，預計 ${at10(x.i, x.end)} 到${x.to}`);
+    const tops = baiyue ? peaksOn({ segs: [part(r, x.a, x.b)] }) || [] : []; if (tops.length) out.push('百岳：' + tops.map(n => baiyue.peaks[n - 1][0]).join('、'));
+    // 收訊點太多時平均挑 4 個，免得訊息太長
+    const tel = ahead.key === aheadKey() ? ahead.list.filter(p => p.type === '通訊點' && p.at > x.a + 1 && p.at <= x.b + 1) : [], pick = tel.length > 4 ? [0, 1, 2, 3].map(k => tel[Math.round(k * (tel.length - 1) / 3)]) : tel;
+    if (pick.length) out.push('可能有訊號：' + pick.map(p => { const who = p.name.replace(/^通訊點\s*/, '').replace(/^[(（](.*)[)）]$/, '$1'); return `約 ${at10(x.i, x.when(p.at))}${who ? `（${who}）` : ''}`; }).join('、'));
+    if (x.i < list.length - 1) out.push(`過夜：${x.to}（${pos(x.b)}）`);
+  }
+  out.push('', `起點座標：${pos(0)}`, `終點座標：${pos(r.length)}`, '時間是估計值，實際會因天氣和體力改變。山上常沒有訊號，途中沒回訊息不一定是出事。');
+  return out.join('\n');
+}
+function renderGuard() {
+  $('gdDays').replaceChildren(...guardDays().map(x => {
+    const el = document.createElement('label'), day = document.createElement('span'), t = document.createElement('span'), n = document.createElement('strong'), s = document.createElement('small'), i = document.createElement('input');
+    el.className = 'item'; day.className = 'day'; day.textContent = `D${x.i + 1}`; n.textContent = `${at10(x.i, x.end)} 到${x.to}`; s.textContent = `${md(dayOf(x.i))}，右邊填出發時間`; t.append(n, s);
+    if (x.end >= 17) { const w = document.createElement('small'); w.className = 'late'; w.textContent = '抵達時間偏晚，可能天黑，建議提早出發或縮短行程'; t.append(w); }
+    i.type = 'time'; i.value = startOf(x.i); i.setAttribute('aria-label', `D${x.i + 1} 出發時間`); i.onchange = () => { guard.starts[x.i] = i.value; saveGuard(); };
+    el.append(day, t, i); return el;
+  }));
+  $('gdText').textContent = guardText();
+}
+function saveGuard() {
+  const { team, more, ...own } = guard; renderGuard();
+  Promise.all([kv.set(guardKey(), own), kv.set('guardTeam', { team, more })]).catch(e => { console.error(e); toast('資料沒有存成功，手機儲存空間可能不足'); });
+}
+$('dyGuard').onclick = async () => {
+  const my = ++guardSeq, id = S.active, own = await kv.get(guardKey()) || {}, all = await kv.get('guardTeam') || {}, now = new Date(), next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  guard = { rest: 1.5, over: 6, starts: [], team: '', more: '', ...own, ...all };
+  if (!guard.date || guard.date < ymd(now)) guard.date = ymd(next);
+  $('gdDate').value = guard.date; $('gdPace').value = S.pace; $('gdRest').value = guard.rest; $('gdOver').value = guard.over; $('gdTeam').value = guard.team; $('gdMore').value = guard.more;
+  $('gdShare').hidden = !navigator.share; $('gdCopy').className = navigator.share ? 'second' : 'primary';
+  renderGuard(); show('dlgGuard');
+  // 收訊點還沒讀完就等一下再補上
+  for (let i = 0; i < 40 && my === guardSeq && S.active === id && ahead.key !== aheadKey(); i++) { loadAhead(); await new Promise(r => setTimeout(r, 250)); }
+  if (my === guardSeq && S.active === id && $('dlgGuard').open) $('gdText').textContent = guardText();
+};
+$('gdDate').onchange = e => { if (e.target.value) guard.date = e.target.value; else e.target.value = guard.date; saveGuard(); };
+$('gdPace').onchange = e => { S.pace = +e.target.value; kv.set('pace', S.pace); render(); saveGuard(); };
+$('gdRest').onchange = e => { guard.rest = +e.target.value; saveGuard(); };
+$('gdOver').onchange = e => { guard.over = +e.target.value; saveGuard(); };
+for (const [id, k] of [['gdTeam', 'team'], ['gdMore', 'more']]) $(id).oninput = e => { guard[k] = e.target.value.trim(); $('gdText').textContent = guardText(); };
+for (const id of ['gdTeam', 'gdMore']) $(id).onchange = () => saveGuard();
+$('gdCopy').onclick = async () => { try { await navigator.clipboard.writeText(guardText()); toast('已複製，可以貼到 LINE 或簡訊'); } catch { toast('無法複製，請長按預覽文字選取'); } };
+$('gdShare').onclick = async () => { try { await navigator.share({ text: guardText() }); } catch (e) { if (e.name !== 'AbortError') toast('無法分享，請改按「複製文字」'); } };
+
 /* ---------- 規劃路線 ---------- */
 const mapTile = async (z, x, y) => (await S.pm.map.getZxy(z, x, y))?.data;
 let trails = null, planStop = 0;
