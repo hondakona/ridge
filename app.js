@@ -28,9 +28,14 @@ function toast(msg, action, fn) {
   t.textContent = msg;
   if (action) { const b = document.createElement('button'); b.textContent = action; b.onclick = fn; t.append(b); }
   // 開著的 dialog 會蓋住一般元素，所以把訊息放進最上層的 dialog
-  (topDialog() || document.body).append(t);
-  t.hidden = false; clearTimeout(toastT);
+  t.hidden = false; seatToast(); clearTimeout(toastT);
+  t.onclick = action ? null : () => { t.hidden = true; };
   if (!action) toastT = setTimeout(() => { t.hidden = true; }, 5000);
+}
+// iPhone 會裁掉超出 dialog 的部分，所以在 dialog 裡時放在標題列下方
+function seatToast() {
+  const t = $('toast'), d = topDialog(); if (t.parentElement !== (d || document.body)) (d || document.body).append(t);
+  t.style.top = d ? Math.round(d.getBoundingClientRect().top + (d.querySelector('header')?.offsetHeight || 0) + 6) + 'px' : '';
 }
 const km = m => m < 1000 ? [Math.round(m), 'm'] : [(m / 1000).toFixed(m < 1e5 ? 1 : 0), 'km'];
 const mb = b => (b / 1e6).toFixed(0) + ' MB';
@@ -38,11 +43,11 @@ function num(id, [v, unit]) {
   const el = $(id); el.textContent = v;
   if (unit) { const s = document.createElement('small'); s.textContent = unit; el.append(s); }
 }
-const show = id => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $(id).showModal(); };
+const show = id => { document.querySelectorAll('dialog[open]').forEach(d => d.close()); $(id).showModal(); if (!$('toast').hidden) seatToast(); };
 document.querySelectorAll('[data-close]').forEach(b => { b.onclick = () => b.closest('dialog').close(); });
 document.querySelectorAll('dialog').forEach(d => {
   d.onclick = e => { if (e.target === d) d.close(); };
-  d.onclose = () => { if (d.contains($('toast'))) document.body.append($('toast')); };
+  d.onclose = () => { if (d.contains($('toast'))) seatToast(); };
 });
 
 // 自己畫的確認視窗。有些手機瀏覽器（例如 iPhone 的 Brave）會擋掉內建的 confirm()，按了刪除卻沒反應
