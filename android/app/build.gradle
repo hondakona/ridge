@@ -15,8 +15,8 @@ android {
         applicationId 'tw.ridge.map'
         minSdk 26
         targetSdk 34
-        versionCode 11612
-        versionName '1.16.12'
+        versionCode 11701
+        versionName '1.17.1'
     }
     buildFeatures { buildConfig true }
     compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
