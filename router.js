@@ -304,7 +304,7 @@ export function stopKind(p) {
   if (p.information === 'mobile' || /通訊/.test(n)) return '通訊點';   // 地圖上的電話圖示
   // 只靠名字判斷時，排除名字裡剛好有山屋、水源的指示牌、岔路口、停機坪
   const sign = p.information || p.highway || p.aeroway || /岔路|叉路|平[臺台]|停機坪|登山口|方向|往/.test(n);
-  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || (!sign && /山屋|山莊|避難/.test(n))) return '山屋';
+  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || (!sign && /山屋|山莊|避難/.test(n) && !/營地|舊址|遺址/.test(n))) return '山屋';
   if (p.tourism === 'camp_site' || (!sign && /營地/.test(n))) return '營地';
   if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || (!sign && /水源/.test(n))) return '水源';
   return '';
