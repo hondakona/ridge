@@ -1295,16 +1295,16 @@ async function findOut() {
     const far = got.partial ? `只找到 ${km(got.far).join(' ')} 內的地點。` : '';
     say([`從${where}出發，時間以「${f[0]}」腳程估計，不含休息。`, gap ? `你離最近的步道約 ${Math.round(s.off)} m，這一段是直線，沒有考慮地形。` : '', far].join(''), gap);
     const box = $('outList');
-    for (const [type, title, none] of [['山屋', '最近的山屋', '走得到的範圍內沒有山屋'], ['下山', '下山到登山口或馬路', '走得到的範圍內沒有登山口或馬路'], ['通訊點', '最近的收訊點', '走得到的範圍內沒有標示收訊點']]) {
+    for (const [type, title, none] of [['山屋', '最近的山屋', '走得到的範圍內沒有山屋'], ['下山', '下山到車行道路', '走得到的範圍內沒有車行道路'], ['通訊點', '最近的收訊點', '走得到的範圍內沒有標示收訊點']]) {
       const h = document.createElement('h3'), l = got.list.filter(x => x.type === type).sort((a, b) => a.est - b.est).filter((x, i, v) => !i || x.len < Math.max(8000, v[0].len * 2));   // 太遠的不列
       h.textContent = title; box.append(h);
       if (!l.length) { const q = document.createElement('p'); q.className = 'hint'; q.textContent = none + '。'; box.append(q); }
       for (const x of l) {
         const b = document.createElement('button'), t = document.createElement('span'), n = document.createElement('strong'), i = document.createElement('small'), here = x.len < 30;
-        b.className = 'item'; n.textContent = x.name + (x.road && !here ? `：${nearestName(x.at).replace(/^在/, '') || '地圖上的道路'}` : '');
+        b.className = 'item'; n.textContent = x.road ? x.near ? `${x.near}（車行道路）` : '車行道路' + (here ? '' : `：${nearestName(x.at).replace(/^在/, '') || '地圖上的道路'}`) : x.name;
         i.textContent = here ? '就在這裡' : `${km(x.len).join(' ')}` + (x.flat ? '' : `，爬升 ${Math.round(x.up)} m，下降 ${Math.round(x.down)} m`) + `，約\u00a0${clock(x.est)}` + (x.mine ? '，我的標記' : ''); t.append(n, i);
-        const bad = [x.closed > 20 && `封閉或禁止進入 ${km(x.closed).join(' ')}`, x.faint > 20 && `路跡不明 ${km(x.faint).join(' ')}`].filter(Boolean);
-        if (bad.length) { const w = document.createElement('small'); w.className = 'late'; w.textContent = '注意：其中 ' + bad.join('、'); t.append(w); }
+        const bad = [/施工|封閉|關閉|拆除|停用|廢棄|倒塌/.test(x.name) && '地圖註明這裡可能無法使用', x.closed > 20 && `封閉或禁止進入 ${km(x.closed).join(' ')}`, x.faint > 20 && `路跡不明 ${km(x.faint).join(' ')}`].filter(Boolean);
+        if (bad.length) { const w = document.createElement('small'); w.className = 'late'; w.textContent = '注意：' + bad.join('、'); t.append(w); }
         b.append(icon(kind(type === '下山' ? '停車' : type)), t); b.disabled = here; b.onclick = () => useOut(x); box.append(b);
       }
     }
@@ -1313,7 +1313,7 @@ async function findOut() {
 }
 // 撤退路線只留最新的一條，原本的軌跡不動
 async function useOut(x) {
-  const old = S.tracks.filter(t => t.retreat), was = current(), t = { id: crypto.randomUUID(), name: `撤退：${x.name}`, segs: [x.seg], wpts: [], added: Date.now(), cat: null, shown: true, demEle: !!S.pm.dem, retreat: true };
+  const old = S.tracks.filter(t => t.retreat), was = current(), t = { id: crypto.randomUUID(), name: `撤退：${x.near || x.name}`, segs: [x.seg], wpts: [], added: Date.now(), cat: null, shown: true, demEle: !!S.pm.dem, retreat: true };
   try { await tracks.put(t); } catch { return toast('路線沒有存成功，手機儲存空間可能不足'); }
   for (const o of old) await tracks.del(o.id);
   S.tracks = [t, ...S.tracks.filter(o => !o.retreat)]; $('dlgOut').close(); localStorage.removeItem('progress'); await activate(t.id, true);
