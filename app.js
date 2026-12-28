@@ -32,6 +32,8 @@ function toast(msg, action, fn) {
   t.onclick = action ? null : () => { t.hidden = true; };
   if (!action) toastT = setTimeout(() => { t.hidden = true; }, 5000);
 }
+// Android 版的 WebView 不給網頁寫剪貼簿，改由 App 代為複製
+async function copyText(s) { if (native?.copy) { if (!native.copy(s)) throw new Error('copy'); } else await navigator.clipboard.writeText(s); }
 // iPhone 會裁掉超出 dialog 的部分，所以在 dialog 裡時放在標題列下方
 function seatToast() {
   const t = $('toast'), d = topDialog(); if (t.parentElement !== (d || document.body)) (d || document.body).append(t);
@@ -922,7 +924,7 @@ $('spotText').onclick = async () => {
   const p = spotNow(); if (!p) return;
   if (!S.pm.dem && !p.track) return $('btnOffline').click();
   const s = `${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}`;
-  try { await navigator.clipboard.writeText(s); toast('已複製點選處座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
+  try { await copyText(s); toast('已複製點選處座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 function renderSpot() {
   const p = spotNow(), box = $('spotText'); $('spot').hidden = !p;
@@ -1185,7 +1187,7 @@ $('btnSOS').onclick = async () => {
 };
 $('soPhone').onchange = e => { kv.set('sosPhone', e.target.value.trim()); renderSOS(); };
 $('soSms').onclick = e => { if (!S.fix) { e.preventDefault(); toast('還沒有定位到位置，請稍候'); } };
-$('soCopy').onclick = async () => { if (!S.fix) return toast('還沒有定位到位置，請稍候'); const s = sosText(); try { await navigator.clipboard.writeText(s); toast('已複製求救文字，可以貼到 LINE 或簡訊'); } catch { toast(s); } };
+$('soCopy').onclick = async () => { if (!S.fix) return toast('還沒有定位到位置，請稍候'); const s = sosText(); try { await copyText(s); toast('已複製求救文字，可以貼到 LINE 或簡訊'); } catch { toast(s); } };
 
 /* ---------- 前方提示 ---------- */
 // 路線旁的水源、山屋、營地、通訊點與自己的標記。直接從手機裡的地圖圖磚讀取
@@ -1376,7 +1378,7 @@ $('dyGuard').onclick = async () => {
   guard = { rest: 1.5, over: 6, starts: [], team: '', more: '', ...own, ...all };
   if (!guard.date || guard.date < ymd(now)) guard.date = ymd(next);
   $('gdDate').value = guard.date; $('gdPace').value = S.pace; $('gdRest').value = guard.rest; $('gdOver').value = guard.over; $('gdTeam').value = guard.team; $('gdMore').value = guard.more;
-  $('gdShare').hidden = !navigator.share; $('gdCopy').className = navigator.share ? 'second' : 'primary';
+  const can = !!(native?.share || navigator.share); $('gdShare').hidden = !can; $('gdCopy').className = can ? 'second' : 'primary';
   renderGuard(); show('dlgGuard');
   // 收訊點還沒讀完就等一下再補上
   for (let i = 0; i < 40 && my === guardSeq && S.active === id && ahead.key !== aheadKey(); i++) { loadAhead(); await new Promise(r => setTimeout(r, 250)); }
@@ -1388,8 +1390,8 @@ $('gdRest').onchange = e => { guard.rest = +e.target.value; saveGuard(); };
 $('gdOver').onchange = e => { guard.over = +e.target.value; saveGuard(); };
 for (const [id, k] of [['gdTeam', 'team'], ['gdMore', 'more']]) $(id).oninput = e => { guard[k] = e.target.value.trim(); $('gdText').textContent = guardText(); };
 for (const id of ['gdTeam', 'gdMore']) $(id).onchange = () => saveGuard();
-$('gdCopy').onclick = async () => { try { await navigator.clipboard.writeText(guardText()); toast('已複製，可以貼到 LINE 或簡訊'); } catch { toast('無法複製，請長按預覽文字選取'); } };
-$('gdShare').onclick = async () => { try { await navigator.share({ text: guardText() }); } catch (e) { if (e.name !== 'AbortError') toast('無法分享，請改按「複製文字」'); } };
+$('gdCopy').onclick = async () => { try { await copyText(guardText()); toast('已複製，可以貼到 LINE 或簡訊'); } catch { toast('無法複製，請長按預覽文字選取'); } };
+$('gdShare').onclick = async () => { if (native?.share) return native.share(guardText()); try { await navigator.share({ text: guardText() }); } catch (e) { if (e.name !== 'AbortError') toast('無法分享，請改按「複製文字」'); } };
 
 /* ---------- 規劃路線 ---------- */
 const mapTile = async (z, x, y) => (await S.pm.map.getZxy(z, x, y))?.data;
@@ -2006,7 +2008,7 @@ function render() {
 }
 $('coord').onclick = async () => {
   const s = `${S.fix.lat.toFixed(6)}, ${S.fix.lon.toFixed(6)}`;
-  try { await navigator.clipboard.writeText(s); toast('已複製座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
+  try { await copyText(s); toast('已複製座標（WGS84）：' + s); } catch { toast('WGS84：' + s); }
 };
 
 $('btnSheet').onclick = () => { S.open = !S.open; kv.set('open', S.open); render(); };
