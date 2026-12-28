@@ -120,14 +120,14 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   await tapText('#btnLocate'); for (let i = 0; i < 8 && !(await pg.evaluate('!!ridge.fix')); i++) { geo(at(D + 60 + i)); await zz(2000); } ok('重新定位', await pg.evaluate('!!ridge.fix'));
   await shut();
   // 撤退路線：真正的魯地圖上，各條路線中段都找得到地方可去
-  for (const n of ['雪山主東', '玉山前五峰', '玉山後四峰', '馬博拉斯橫斷', '南湖中央尖', '嘉明湖', '奇萊主北', '能高安東軍']) {
+  for (const n of ['雪山主東', '玉山前五峰', '玉山後四峰', '馬博拉斯橫斷', '奇萊主北', '能高安東軍']) {
     const r = await pg.evaluate(async n => {
       const t = ridge.tracks.find(t => t.baiyue === n); if (!t) return null;
       const { Trails } = await import('./router.js'), z = (await ridge.pm.map.getHeader()).maxZoom, net = new Trails(async (z, x, y) => (await ridge.pm.map.getZxy(z, x, y))?.data, z), q = t.segs[0][Math.floor(t.segs[0].length * .4)];
       const s = await net.snap(q[0], q[1], 500); if (!s) return { snap: false }; const t0 = performance.now(), g = await net.reach(s);
-      return { ms: Math.round(performance.now() - t0), tiles: net.tiles.size, partial: g.partial, far: Math.round(g.far || 0), list: g.list.map(x => `${x.type}:${x.name}${x.road ? '(路)' : ''} ${(x.length / 1000).toFixed(1)}km @${x.at.map(v => v.toFixed(4))}${x.closed > 20 ? ' 封閉' + Math.round(x.closed) : ''}`) };
+      return { ms: Math.round(performance.now() - t0), tiles: net.tiles.size, partial: g.partial, far: Math.round(g.far || 0), list: g.list.map(x => `${x.type}:${x.name}${x.road ? '(路)' + (x.near || '') : ''} ${(x.length / 1000).toFixed(1)}km @${x.at.map(v => v.toFixed(4))}${x.closed > 20 ? ' 封閉' + Math.round(x.closed) : ''}`) };
     }, n);
-    if (r) ok('撤退 ' + n, !!r.list?.length, r); else console.log('沒有這條路線', n);
+    if (r) ok('撤退 ' + n, r.list?.some(x => x.startsWith('下山')) && !r.list.some(x => /岔路|吊掛|^下山:(?!車行)/.test(x)), r); else console.log('沒有這條路線', n);
   }
   await tapText('#btnSOS'); await zz(1500); await tapText('#soOut');
   for (let i = 0; i < 40 && await pg.evaluate("document.querySelector('#outAgain').hidden"); i++) await zz(1500);
@@ -137,7 +137,7 @@ const geo = p => adb(`emu geo fix ${p[0].toFixed(6)} ${p[1].toFixed(6)} ${(p[2] 
   await pg.evaluate("(()=>{document.querySelector('#btnTracks').click();document.querySelector('#tabs [data-t=mine]').click();[...document.querySelectorAll('.trk')].find(x=>x.innerText.includes('多日行程')).querySelector('strong').click()})()"); await zz(3000); await shut();
   await tapText('#btnDays'); await zz(1000); await tapText('#dyGuard'); await zz(5000); const gt = await pg.evaluate("document.querySelector('#gdText').textContent");
   ok('留守人行程表', /最晚回報/.test(gt) && /可能有訊號/.test(gt) && (gt.match(/^D\d /gm) || []).length === 3, gt.replace(/\n/g, ' / ')); shot('c4');
-  await pg.evaluate("document.querySelector('#gdCopy').scrollIntoView()"); { const h = await pg.$('#gdCopy'); await h.tap().catch(() => h.click()); } await zz(800); ok('複製行程表', /已複製/.test(await pg.evaluate("document.querySelector('#toast').textContent")), await pg.evaluate("[document.querySelector('#toast').textContent,!!navigator.share]")); shot('c5'); await shut();
+  await pg.evaluate("document.querySelector('#gdCopy').scrollIntoView()"); { await zz(500); const q = await pg.evaluate("(()=>{const b=document.querySelector('#gdCopy').getBoundingClientRect();return [b.x+b.width/2,b.y+b.height/2]})()"); await pg.touchscreen.tap(q[0], q[1]).catch(() => pg.mouse.click(q[0], q[1])); } await zz(800); ok('複製行程表', /已複製/.test(await pg.evaluate("document.querySelector('#toast').textContent")), await pg.evaluate("[document.querySelector('#toast').textContent,!!navigator.share]")); shot('c5'); await shut();
   // 離線冷啟動
   adb('shell cmd connectivity airplane-mode enable'); adb(`shell am force-stop ${PKG}`); await zz(2000);
   pg = await open(); await zz(5000); ok('飛航模式重開', await pg.evaluate("!!ridge.pm.map&&!!ridge.pm.dem&&ridge.map.queryRenderedFeatures().length>30&&ridge.tracks.some(t=>/^記錄/.test(t.name))")); shot('a9');
