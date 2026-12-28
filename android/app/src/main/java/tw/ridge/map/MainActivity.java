@@ -215,6 +215,13 @@ public class MainActivity extends Activity implements LocationListener, SensorEv
 
     private final class Bridge {
         private void ui(Runnable r) { runOnUiThread(r); }
+        @JavascriptInterface public boolean copy(String text) {
+            try { getSystemService(android.content.ClipboardManager.class).setPrimaryClip(android.content.ClipData.newPlainText("稜線", text)); return true; } catch (Exception e) { return false; }
+        }
+        /** 只開啟系統的分享選單，由使用者自己選要傳給誰 */
+        @JavascriptInterface public void share(String text) {
+            ui(() -> { try { startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), null)); } catch (Exception ignored) { } });
+        }
         @JavascriptInterface public String version() { return BuildConfig.VERSION_NAME; }
         @JavascriptInterface public void startLocation() {
             ui(() -> {
