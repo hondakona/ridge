@@ -59,7 +59,8 @@ function shape(c) {
 const TRAIL = new Set(['path', 'footway', 'steps', 'bridleway', 'track', 'byway']);
 const ROAD = new Set([...TRAIL, 'cycleway', 'service', 'residential', 'unclassified', 'road', 'living_street', 'pedestrian', 'ford',
   'tertiary', 'secondary', 'primary', 'trunk', 'tertiary_link', 'secondary_link', 'primary_link', 'trunk_link']);
-const CLOSED = 1, FAINT = 2, STREET = 4;
+const CAR = new Set(['service', 'residential', 'unclassified', 'road', 'living_street', 'tertiary', 'secondary', 'primary', 'trunk', 'tertiary_link', 'secondary_link', 'primary_link', 'trunk_link']);
+const CLOSED = 1, FAINT = 2, STREET = 4, DRIVE = 8;   // DRIVE：汽車能走的道路
 const K = 2 ** 27;   // 座標編號用
 const weight = f => f & CLOSED ? 3 : f & FAINT ? 1.3 : 1;   // 有得選時，避開封閉和路跡不明的路段
 
@@ -94,7 +95,7 @@ export class Trails {
       const p = f.props;
       if (f.type !== 2 || !ROAD.has(p.class) || p.area || p.foot === 'ft_no' || p.foot === 'no') continue;
       const flag = (['no', 'acc_no', 'private'].includes(p.access) || p.closed ? CLOSED : 0) |
-        (['bad', 'horrible', 'no'].includes(p.trail_visibility) ? FAINT : 0) | (TRAIL.has(p.class) ? 0 : STREET);
+        (['bad', 'horrible', 'no'].includes(p.trail_visibility) ? FAINT : 0) | (TRAIL.has(p.class) ? 0 : STREET) | (CAR.has(p.class) ? DRIVE : 0);
       const over = !!(p.bridge || p.tunnel || p.brunnel);
       for (const l of f.lines) {
         // 圖磚邊緣有重疊，先裁到圖磚範圍內，再和隔壁圖磚的同一點接起來
@@ -193,16 +194,17 @@ export class Trails {
     }
     return null;
   }
-  // 從一點沿著路網往外找，由近到遠列出山屋、離開山區的地方（登山口或車行道路）和收訊點
+  // 從一點沿著路網往外找，由近到遠列出山屋、接到車行道路的地方和收訊點
+  // 地圖上的「登山口」很多是深山裡登頂的岔路口，不能當成下山出口，只用來替附近的馬路取名字
   // extra：另外要找的點 [{ lon, lat, name, type }]。回傳 { list, partial }，partial 表示還沒找齊就停了
   async reach(s, { want = 3, cap = 45000, maxTiles = 500, extra = [], stop = () => false, step = () => {} } = {}) {
     const start = { p: s.p }, best = new Map([[start, { cost: 0, st: false }]]), heap = new Heap(), had = this.tiles.size, E = this.E;
     const push = (n, cost, prev, e) => {
       const o = best.get(n); if (o && o.cost <= cost) return;
-      best.set(n, { cost, prev, e, st: best.get(prev).st || !!(e.flag & STREET) }); heap.push(cost, n, cost);
+      best.set(n, { cost, prev, e, st: best.get(prev).st || !!(e.flag & DRIVE) }); heap.push(cost, n, cost);
     };
     const leg = (snap, n) => { const len = dist(snap.p, n.p); return { len, cost: len * weight(snap.flag), flag: snap.flag }; };
-    const at = new Map(), ready = new Set(), seen = new Set(), list = [], count = t => list.filter(x => x.type === t).length;
+    const at = new Map(), heads = [], ready = new Set(), seen = new Set(), list = [], count = t => list.filter(x => x.type === t).length;
     const add = async c => {
       const id = c.type + Math.round(c.lon * 5000) + '/' + Math.round(c.lat * 5000); if (seen.has(id)) return; seen.add(id);
       const q = await this.snap(c.lon, c.lat, 150); if (!q) return;
@@ -217,7 +219,7 @@ export class Trails {
       for (const c of own.get(k) || []) await add(c);
       for (const { props: p, lines } of L?.features || []) {
         const kind = stopKind(p), type = p.highway === 'trailhead' || /登山口/.test(p.name || '') ? '下山' : kind === '山屋' || kind === '通訊點' ? kind : ''; if (!type) continue;
-        for (const [q] of lines) { const [lon, lat] = this.lonlat((tx + q[0] / L.extent) * E, (ty + q[1] / L.extent) * E); await add({ lon, lat, type, name: p.name ? String(p.name) : type === '下山' ? '登山口' : type }); }
+        for (const [q] of lines) { const [lon, lat] = this.lonlat((tx + q[0] / L.extent) * E, (ty + q[1] / L.extent) * E); if (type === '下山') { if (p.name) heads.push({ p: [lon, lat], name: String(p.name) }); } else await add({ lon, lat, type, name: p.name ? String(p.name) : type }); }
       }
     };
     // 真的接到馬路，而不是山屋旁一小段路：順著車行道路至少要有 1 公里
@@ -225,31 +227,35 @@ export class Trails {
       let len = 0; const done = new Set([n]), todo = [n];
       while (todo.length && len < 1000 && done.size < 400) {
         const a = todo.shift(); if (a.x % E === 0 || a.y % E === 0) await this.join(a);
-        for (const e of a.adj) if (!done.has(e.to) && !(e.flag & CLOSED) && (e.flag & STREET || e.len < 1)) { done.add(e.to); len += e.len; todo.push(e.to); }
+        for (const e of a.adj) if (!done.has(e.to) && !(e.flag & CLOSED) && (e.flag & DRIVE || e.len < 1)) { done.add(e.to); len += e.len; todo.push(e.to); }
       }
       return len >= 1000;
     };
     const take = (n, c) => {
-      const near = c.type === '下山' ? list.find(x => x.type === '下山' && dist(x.at, n.p) < 800) : c.type === '山屋' && list.find(x => x.type === '山屋' && dist(x.at, n.p) < 60);
-      if (near) { if (near.road && !c.road) Object.assign(near, { name: c.name, road: false, byRoad: true }); return; }   // 登山口旁的馬路算同一個地方
+      const near = c.type === '下山' ? 800 : c.type === '山屋' ? 60 : 0;
+      if (near && list.some(x => x.type === c.type && !x.mine === !c.mine && dist(x.at, n.p) < near)) return;
       if (count(c.type) < want) list.push({ ...c, at: n.p, ...trace(best, start, n) });
     };
-    if (s.flag & STREET && !(s.flag & CLOSED) && await road(s.a)) list.push({ type: '下山', name: '車行道路', road: true, at: s.p, pts: [s.p], length: 0, closed: 0, faint: 0, street: 0 });
+    const done = (partial, far) => {
+      for (const x of list) if (x.road) { const h = heads.map(h => [dist(h.p, x.at), h.name]).sort((a, b) => a[0] - b[0])[0]; if (h?.[0] < 600) x.near = h[1]; }
+      return { list, partial, far };
+    };
+    if (s.flag & DRIVE && !(s.flag & CLOSED) && await road(s.a)) list.push({ type: '下山', name: '車行道路', road: true, at: s.p, pts: [s.p], length: 0, closed: 0, faint: 0, street: 0 });
     for (const n of [s.a, s.b]) { const e = leg(s, n); push(n, e.cost, start, e); }
     for (let turn = 0; heap.size;) {
       const [, n, cost] = heap.pop(), o = best.get(n);
       if (cost > o.cost) continue;
       if (stop()) return null;
-      if (cost > cap || this.tiles.size - had > maxTiles) return { list, partial: true, far: Math.min(cost, cap) };
-      if (n.stop) { take(n, n.stop); if (['山屋', '下山', '通訊點'].every(t => count(t) >= want)) return { list, partial: false, far: cost }; continue; }
+      if (cost > cap || this.tiles.size - had > maxTiles) return done(true, Math.min(cost, cap));
+      if (n.stop) { take(n, n.stop); if (['山屋', '下山', '通訊點'].every(t => count(t) >= want)) return done(false, cost); continue; }
       if (++turn % 3000 === 0) { step(cost); await new Promise(r => setTimeout(r)); }
       await prep(Math.floor(n.x / E), Math.floor(n.y / E));
       if (n.x % E === 0 || n.y % E === 0) await this.join(n);
-      if (!o.st && count('下山') < want && n.adj.some(e => e.flag & STREET && !(e.flag & CLOSED)) && await road(n)) take(n, { type: '下山', name: '車行道路', road: true });
+      if (!o.st && count('下山') < want && n.adj.some(e => e.flag & DRIVE && !(e.flag & CLOSED)) && await road(n)) take(n, { type: '下山', name: '車行道路', road: true });
       for (const [g, e] of at.get(n) || []) push(g, cost + e.cost, n, e);
       for (const e of n.adj) push(e.to, cost + e.cost, n, e);
     }
-    return { list, partial: false, far: null };
+    return done(false, null);
   }
 }
 function trace(best, start, goal) {
@@ -296,9 +302,11 @@ class Heap {
 export function stopKind(p) {
   const n = p.name == null ? '' : String(p.name);
   if (p.information === 'mobile' || /通訊/.test(n)) return '通訊點';   // 地圖上的電話圖示
-  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || /山屋|山莊|避難/.test(n)) return '山屋';
-  if (p.tourism === 'camp_site' || /營地/.test(n)) return '營地';
-  if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || /水源/.test(n)) return '水源';
+  // 只靠名字判斷時，排除名字裡剛好有山屋、水源的指示牌、岔路口、停機坪
+  const sign = p.information || p.highway || p.aeroway || /岔路|叉路|平[臺台]|停機坪|登山口|方向|往/.test(n);
+  if (['alpine_hut', 'wilderness_hut'].includes(p.tourism) || p.shelter_type === 'basic_hut' || (!sign && /山屋|山莊|避難/.test(n))) return '山屋';
+  if (p.tourism === 'camp_site' || (!sign && /營地/.test(n))) return '營地';
+  if (p.natural === 'spring' || p.amenity === 'drinking_water' || p.man_made === 'water_well' || (!sign && /水源/.test(n))) return '水源';
   return '';
 }
 export async function stopsNear(getTile, z, pts) {
